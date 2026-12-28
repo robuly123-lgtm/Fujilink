@@ -1,0 +1,410 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "4b43e0c9fd946f19e7f5f967a51ea5fa",
+    "entities": [
+      {
+        "tableName": "photos",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sha256` TEXT NOT NULL, `uri` TEXT NOT NULL, `original` TEXT NOT NULL, `displayName` TEXT NOT NULL, `directory` TEXT NOT NULL, `bytes` INTEGER NOT NULL, `takenAt` INTEGER NOT NULL, `importedAt` INTEGER NOT NULL, `elapsedMs` INTEGER NOT NULL, `sourceCheck` TEXT NOT NULL, `stars` INTEGER NOT NULL, `favorite` INTEGER NOT NULL, PRIMARY KEY(`sha256`))",
+        "fields": [
+          {
+            "fieldPath": "sha256",
+            "columnName": "sha256",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "uri",
+            "columnName": "uri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "original",
+            "columnName": "original",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "displayName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "directory",
+            "columnName": "directory",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bytes",
+            "columnName": "bytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "takenAt",
+            "columnName": "takenAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "importedAt",
+            "columnName": "importedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "elapsedMs",
+            "columnName": "elapsedMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceCheck",
+            "columnName": "sourceCheck",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stars",
+            "columnName": "stars",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "favorite",
+            "columnName": "favorite",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sha256"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_photos_importedAt",
+            "unique": false,
+            "columnNames": [
+              "importedAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_photos_importedAt` ON `${TABLE_NAME}` (`importedAt`)"
+          },
+          {
+            "name": "index_photos_uri",
+            "unique": true,
+            "columnNames": [
+              "uri"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_photos_uri` ON `${TABLE_NAME}` (`uri`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sources",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `camera` TEXT NOT NULL, `sha256` TEXT NOT NULL, PRIMARY KEY(`key`), FOREIGN KEY(`sha256`) REFERENCES `photos`(`sha256`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "key",
+            "columnName": "key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "camera",
+            "columnName": "camera",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sha256",
+            "columnName": "sha256",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "key"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_sources_sha256",
+            "unique": false,
+            "columnNames": [
+              "sha256"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sources_sha256` ON `${TABLE_NAME}` (`sha256`)"
+          },
+          {
+            "name": "index_sources_camera",
+            "unique": false,
+            "columnNames": [
+              "camera"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_sources_camera` ON `${TABLE_NAME}` (`camera`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "photos",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "sha256"
+            ],
+            "referencedColumns": [
+              "sha256"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "queue",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`key` TEXT NOT NULL, `enqueued` INTEGER NOT NULL, `manual` INTEGER NOT NULL, `error` TEXT, `tries` INTEGER NOT NULL, `newCapture` INTEGER NOT NULL DEFAULT 0, `camera` TEXT NOT NULL, `storage` INTEGER NOT NULL, `handle` INTEGER NOT NULL, `parent` INTEGER NOT NULL, `name` TEXT NOT NULL, `bytes` INTEGER NOT NULL, `takenAt` INTEGER NOT NULL, `modifiedAt` INTEGER NOT NULL, `format` INTEGER NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `thumbBytes` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+        "fields": [
+          {
+            "fieldPath": "key",
+            "columnName": "key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "enqueued",
+            "columnName": "enqueued",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "manual",
+            "columnName": "manual",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "error",
+            "columnName": "error",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "tries",
+            "columnName": "tries",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "newCapture",
+            "columnName": "newCapture",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "remote.camera",
+            "columnName": "camera",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.storage",
+            "columnName": "storage",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.handle",
+            "columnName": "handle",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.parent",
+            "columnName": "parent",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.bytes",
+            "columnName": "bytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.takenAt",
+            "columnName": "takenAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.modifiedAt",
+            "columnName": "modifiedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.format",
+            "columnName": "format",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.width",
+            "columnName": "width",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.height",
+            "columnName": "height",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.thumbBytes",
+            "columnName": "thumbBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "key"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_queue_camera",
+            "unique": false,
+            "columnNames": [
+              "camera"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_queue_camera` ON `${TABLE_NAME}` (`camera`)"
+          },
+          {
+            "name": "index_queue_enqueued",
+            "unique": false,
+            "columnNames": [
+              "enqueued"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_queue_enqueued` ON `${TABLE_NAME}` (`enqueued`)"
+          }
+        ]
+      },
+      {
+        "tableName": "writes",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`target` TEXT NOT NULL, `sourceKey` TEXT NOT NULL, `camera` TEXT NOT NULL, `verified_sha256` TEXT, `verified_uri` TEXT, `verified_original` TEXT, `verified_displayName` TEXT, `verified_directory` TEXT, `verified_bytes` INTEGER, `verified_takenAt` INTEGER, `verified_importedAt` INTEGER, `verified_elapsedMs` INTEGER, `verified_sourceCheck` TEXT, `verified_stars` INTEGER, `verified_favorite` INTEGER, PRIMARY KEY(`target`))",
+        "fields": [
+          {
+            "fieldPath": "target",
+            "columnName": "target",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceKey",
+            "columnName": "sourceKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "camera",
+            "columnName": "camera",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "verified.sha256",
+            "columnName": "verified_sha256",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "verified.uri",
+            "columnName": "verified_uri",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "verified.original",
+            "columnName": "verified_original",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "verified.displayName",
+            "columnName": "verified_displayName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "verified.directory",
+            "columnName": "verified_directory",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "verified.bytes",
+            "columnName": "verified_bytes",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "verified.takenAt",
+            "columnName": "verified_takenAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "verified.importedAt",
+            "columnName": "verified_importedAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "verified.elapsedMs",
+            "columnName": "verified_elapsedMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "verified.sourceCheck",
+            "columnName": "verified_sourceCheck",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "verified.stars",
+            "columnName": "verified_stars",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "verified.favorite",
+            "columnName": "verified_favorite",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "target"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4b43e0c9fd946f19e7f5f967a51ea5fa')"
+    ]
+  }
+}

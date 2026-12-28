@@ -1,0 +1,812 @@
+package studio.fujilink
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.net.Uri
+import android.os.SystemClock
+import android.provider.MediaStore
+import android.util.Log
+import androidx.exifinterface.media.ExifInterface
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.channels.Channel
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import studio.fujilink.core.*
+import studio.fujilink.data.*
+import studio.fujilink.preview.PhotoDecoder
+import studio.fujilink.transfer.*
+import studio.fujilink.usb.*
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.util.UUID
+
+/** Test-only, deterministic byte source. All MediaStore and Room operations run on Android. */
+@RunWith(AndroidJUnit4::class)
+class PhotoStoreAndroidTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val resolver = context.contentResolver
+    private lateinit var db: Library
+    private lateinit var dao: LibraryDao
+    private lateinit var store: PhotoStore
+    private val folder = "FujilinkTest-${UUID.randomUUID()}"
+    private val opts = Options(folder = folder)
+    private val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+
+    @Before fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(context, Library::class.java).build()
+        dao = db.dao()
+        store = PhotoStore(resolver, dao) {}
+    }
+
+    private fun testRows(): List<Uri> {
+        val result = mutableListOf<Uri>()
+        val query = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+        @Suppress("DEPRECATION")
+        val all = MediaStore.setIncludePending(collection)
+        resolver.query(all, arrayOf("_id"), query, arrayOf("Pictures/$folder/%"), null)?.use { c ->
+            while (c.moveToNext()) result.add(Uri.withAppendedPath(collection, c.getLong(0).toString()))
+        }
+        return result
+    }
+    @After fun cleanup() {
+        testRows().forEach { resolver.delete(it, null, null) }
+        db.close()
+    }
+
+    private open class Fixture(val photo: RemotePhoto, val content: (Sink, Int) -> Unit) : CameraPort {
+        var reads = 0
+        override val info = CameraInfo("test", "test", "", "test", emptySet(), emptySet(),
+            listOf(Store(3, "", null, null)))
+        override fun refresh() = info
+        override fun handles() = intArrayOf(photo.handle)
+        override fun inspect(handle: Int) = photo
+        override fun thumb(photo: RemotePhoto) = null
+        override suspend fun stream(photo: RemotePhoto, sink: Sink) = content(sink, ++reads)
+        override suspend fun event(waitMs: Long): CameraEvent? = null
+        override fun close() {}
+    }
+
+    private fun remote(name: String, size: Long, handle: Int = 1) =
+        RemotePhoto("test", 3, handle, 0, name, size, 1_740_000_000_000, 0, 0x3000, 300, 200, 0)
+
+    private suspend fun copy(fixture: Fixture, options: Options = opts): Saved {
+        val p = fixture.photo
+        val task = TransferTask(p.key(), p, System.currentTimeMillis(), true)
+        dao.enqueue(listOf(task))
+        return store.save(fixture, task, options, 1) {}
+    }
+
+    private fun material(name: String, content: ByteArray, handle: Int = 1) =
+        Fixture(remote(name, content.size.toLong(), handle)) { sink, _ -> sink(content, 0, content.size) }
+
+    private fun jpeg(color: Int): ByteArray {
+        val tmp = File.createTempFile("exif", ".jpg", context.cacheDir)
+        return try {
+            val image = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888)
+            image.eraseColor(color)
+            tmp.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+            image.recycle()
+            val e = ExifInterface(tmp)
+            e.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, "2024:09:17 09:11:22")
+            e.setAttribute(ExifInterface.TAG_ORIENTATION, "6")
+            e.setAttribute(ExifInterface.TAG_MODEL, "EXIF fixture")
+            e.saveAttributes()
+            tmp.readBytes()
+        } finally { tmp.delete() }
+    }
+
+    @Test fun originalBytesExifGalleryAndPersistentRating() = runBlocking {
+        val original = jpeg(0xffbb3355.toInt())
+        assertTrue(validPreview(original))
+        val source = material("DSCF0100.JPG", original)
+        val result = copy(source)
+        assertTrue(result.fresh)
+        assertEquals(2, source.reads)
+        val photo = result.photo
+        assertEquals("DSCF0100.JPG", photo.displayName)
+        assertEquals("Pictures/$folder/2024-09-17/", photo.directory)
+        assertEquals("源文件复读一致", photo.sourceCheck)
+        val uri = Uri.parse(photo.uri)
+        assertArrayEquals(original, resolver.openInputStream(uri)!!.use { it.readBytes() })
+        resolver.query(uri, arrayOf(MediaStore.MediaColumns.IS_PENDING), null,null,null)!!.use {
+            assertTrue(it.moveToNext())
+            assertEquals(0,it.getInt(0))
+        }
+        val frame = PhotoDecoder.frame(resolver, photo)!!
+        assertEquals(90, frame.rotation)
+        assertEquals("EXIF fixture", frame.exif?.getAttribute(ExifInterface.TAG_MODEL))
+        assertEquals(200, frame.displayWidth)
+        assertNotNull(PhotoDecoder.tile(resolver, photo, Rect(0,0,100,90)))
+        assertEquals(0, dao.pending().size)
+        assertTrue(dao.tasks().first().isEmpty())
+        dao.favorite(photo.sha256)
+        dao.rate(photo.sha256, 5)
+        assertEquals(5, dao.bySource(source.photo.key())!!.stars)
+        assertTrue(dao.photos().first().single().favorite)
+    }
+
+    @Test fun identicalContentIsDeduplicatedDifferentBytesSurviveNameCollision() = runBlocking {
+        val a = jpeg(0xffff0000.toInt())
+        val b = jpeg(0xff00ff00.toInt())
+        val first = copy(material("DSCF0001.JPG", a))
+        val duplicate = copy(material("DSCF0001.JPG", a,2))
+        val second = copy(material("DSCF0001.JPG", b,3))
+        assertFalse(duplicate.fresh)
+        assertEquals(first.photo.uri, duplicate.photo.uri)
+        assertNotEquals(first.photo.uri, second.photo.uri)
+        assertEquals(first.photo.displayName, second.photo.displayName)
+        assertArrayEquals(a, resolver.openInputStream(Uri.parse(first.photo.uri))!!.use { it.readBytes() })
+        assertArrayEquals(b, resolver.openInputStream(Uri.parse(second.photo.uri))!!.use { it.readBytes() })
+        assertEquals(2, dao.photos().first().size)
+        assertEquals(2, testRows().size)
+    }
+
+    @Test fun rafEmbeddedPreviewIsReadWithoutChangingRawBytes() = runBlocking {
+        val embedded = jpeg(0xff44aa22.toInt())
+        val payload = ByteBuffer.allocate(300 + embedded.size)
+        payload.put("FUJIFILMCCD-RAW ".toByteArray())
+        payload.position(84)
+        payload.putInt(200).putInt(embedded.size).putInt(200 + embedded.size)
+        payload.position(200)
+        payload.put(embedded)
+        payload.putInt(2).putShort(0x100).putShort(4).putShort(5200).putShort(7800)
+            .putShort(0x111).putShort(4).putShort(5152).putShort(7728)
+        val result = copy(material("DSCF7770.RAF", payload.array()))
+        assertEquals("DSCF7770.RAF", result.photo.displayName)
+        val preview = PhotoDecoder.frame(resolver, result.photo)
+        assertNotNull(preview)
+        assertEquals(300, preview!!.width)
+        assertEquals(7728 to 5152, preview.rawSize)
+        assertArrayEquals(payload.array(), resolver.openInputStream(Uri.parse(result.photo.uri))!!.use { it.readBytes() })
+    }
+
+    @Test fun extensionAndUnknownPreviewNeverBlockImport() = runBlocking {
+        for (ext in listOf("HIF", "HEIF", "HEIC", "RAF", "DNG")) {
+            val content = ByteArray(2048) { (it + ext.hashCode()).toByte() }
+            val file = "DSCF1234.$ext"
+            val result = copy(material(file, content), opts.copy(readBackSource = false))
+            assertEquals(file, result.photo.displayName)
+            assertArrayEquals(content, resolver.openInputStream(Uri.parse(result.photo.uri))!!.use { it.readBytes() })
+            if (ext == "RAF") assertNull(PhotoDecoder.frame(resolver, result.photo))
+        }
+    }
+
+    @Test fun shortStreamDisconnectAndCorruptRereadNeverPublish() = runBlocking {
+        for (failure in 0..2) {
+            val src = Fixture(remote("DSCF000$failure.RAF", 8192, failure+1)) { sink, n ->
+                val part = ByteArray(4096) { if (n == 1) 3 else 4 }
+                sink(part,0,part.size)
+                if (failure == 1) throw IOException("interrupt")
+                if (failure == 2) sink(part,0,part.size)
+            }
+            assertTrue(runCatching { copy(src) }.exceptionOrNull() is IOException)
+        }
+        assertTrue(dao.photos().first().isEmpty())
+        assertTrue(dao.pending().isEmpty())
+        assertEquals(3, dao.tasks().first().size)
+        assertTrue(testRows().isEmpty())
+    }
+
+    @Test fun largeFileStreamingWithIndependentRead() = runBlocking {
+        val block = ByteArray(128*1024) { it.toByte() }
+        val repeats = 640
+        val reference = MessageDigest.getInstance("SHA-256")
+        val source = Fixture(remote("DSCF4000.RAF", repeats * block.size.toLong())) { sink, pass ->
+            repeat(repeats) {
+                block[0] = it.toByte()
+                if (pass == 1) reference.update(block)
+                sink(block, 0, block.size)
+            }
+        }
+        val p = source.photo
+        val task = TransferTask(p.key(), p, System.currentTimeMillis(), true)
+        dao.enqueue(listOf(task))
+        val progress = mutableListOf<Progress>()
+        val start = SystemClock.elapsedRealtime()
+        val result = store.save(source, task, opts, 1, progress::add)
+        val elapsed = SystemClock.elapsedRealtime() - start
+        for (stage in listOf(TransferStage.COPYING, TransferStage.SOURCE)) {
+            val samples = progress.filter { it.stage == stage }
+            assertEquals(0L, samples.first().bytes)
+            assertEquals(p.bytes, samples.last().bytes)
+            assertTrue(samples.zipWithNext().all { (a, b) -> b.bytes >= a.bytes })
+            assertTrue(samples.last().bytesPerSecond!! > 0L)
+        }
+        Log.i("FujilinkTest", "80 MiB test source, no USB: first pass ${result.photo.elapsedMs} ms, verified $elapsed ms")
+        assertEquals(2, source.reads)
+        assertEquals(reference.digest().asHex(), result.photo.sha256)
+        assertTrue(store.exists(result.photo))
+        assertEquals(80L * 1024 * 1024, result.photo.bytes)
+    }
+
+    @Test fun journalRecoversOnlyVerifiedWritesAndCleansInterruptedWrites() = runBlocking {
+        val raw = jpeg(0xff198a6e.toInt())
+        fun allocate(name: String): Uri {
+            val values = android.content.ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/$folder/")
+                put(MediaStore.MediaColumns.MIME_TYPE,"image/jpeg")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            return resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)!!
+        }
+        val unverified = allocate("discard.jpg")
+        val safe = allocate("test.jpg")
+        resolver.openOutputStream(safe)!!.use { it.write(raw) }
+        val sha = MessageDigest.getInstance("SHA-256").digest(raw).asHex()
+        val photo = Photo(sha, safe.toString(), "test.jpg", "test.jpg", "Pictures/$folder/",
+            raw.size.toLong(), 1,2,3,"测试")
+        dao.journal(PendingWrite(unverified.toString(), "old", "test"))
+        dao.journal(PendingWrite(safe.toString(), "new", "test", photo))
+        store.recover()
+        assertTrue(dao.pending().isEmpty())
+        assertNull(dao.bySource("old"))
+        assertEquals(photo, dao.bySource("new"))
+        assertEquals(safe.lastPathSegment, testRows().single().lastPathSegment)
+        store.recover()
+        assertEquals(1, dao.photos().first().size)
+    }
+
+    @Test fun publicationRetryChecksExistingBytesAndNeverDownloadsTwice() = runBlocking {
+        val data = jpeg(0xff345678.toInt())
+        val port = material("RECOVERY.JPG", data)
+        val saved = copy(port).photo
+        val entry = PendingWrite(saved.uri, port.photo.key(), port.photo.camera, saved)
+        val uri = Uri.parse(saved.uri)
+        dao.journal(entry)
+        // Simulate a stopped process between MediaStore publish and the Room transaction.
+        val recovered = copy(port)
+        assertEquals(saved, recovered.photo)
+        assertTrue(dao.pending().isEmpty())
+        assertEquals(1, testRows().size)
+        assertEquals(2, port.reads)
+        dao.journal(entry)
+        val changed = data.copyOf().also { it[it.lastIndex - 10]++ }
+        resolver.openOutputStream(uri, "wt")!!.use { it.write(changed) }
+        assertTrue(runCatching { copy(port) }.exceptionOrNull() is IntegrityError)
+        assertEquals(1, dao.pending().size)
+        assertEquals(1, dao.queuedCount().first())
+        assertEquals(2, port.reads)
+        assertEquals(1, testRows().size)
+        assertArrayEquals(changed, resolver.openInputStream(uri)!!.use { it.readBytes() })
+    }
+
+    @Test fun queueRunsSeriallyResumesAndRetriesAfterBadDigest() = runBlocking {
+        val runtime = TransferRuntime(LinkHub(context as Fujilink), dao, store,
+            MutableStateFlow(opts.copy(mode = Mode.TETHER)), {})
+        val queue = SessionQueue("test", Mode.TETHER)
+        val objects = MutableStateFlow((1..2).toList())
+        val events = Channel<CameraEvent>(Channel.UNLIMITED)
+        val calls = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+        val busy = java.util.concurrent.atomic.AtomicInteger()
+        val port = object : CameraPort {
+            override val info = CameraInfo("test","test","","test", emptySet(), emptySet(),
+                listOf(Store(3,"",null,null,true)))
+            override fun refresh() = info
+            override fun handles() = objects.value.toIntArray()
+            override fun inspect(handle: Int) = remote("FRAME$handle.RAF", 32768, handle)
+            override fun thumb(photo: RemotePhoto) = null
+            override suspend fun event(waitMs: Long) = events.tryReceive().getOrNull()
+            override suspend fun stream(photo: RemotePhoto, sink: Sink) {
+                check(busy.incrementAndGet() == 1)
+                try {
+                    val n = calls.merge(photo.handle, 1, Int::plus)!!
+                    val change = if (photo.handle == 3 && n == 2) 100 else 0
+                    val block = ByteArray(4096) { (photo.handle + change).toByte() }
+                    repeat(8) { sink(block,0,block.size) }
+                } finally { busy.decrementAndGet() }
+            }
+            override fun close() {}
+        }
+        runtime.hub.paused.value = true
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, queue, port, {}, {}).run() }
+        try {
+            withTimeout(10_000) { runtime.hub.state.first { it.phase == Phase.READY } }
+            assertTrue(dao.tasks().first().isEmpty())
+            // One real engine handles an event and an entire batch observable only via list diff.
+            objects.value = (1..14).toList()
+            events.send(CameraEvent(0x4002, 3))
+            withTimeout(10_000) { dao.tasks().first { it.size == 12 } }
+            assertTrue(calls.isEmpty())
+            runtime.hub.paused.value = false
+            withTimeout(30_000) { dao.photos().first { it.size == 12 } }
+            assertTrue(dao.tasks().first().isEmpty())
+            assertEquals(4, calls[3])
+            assertNull(calls[1])
+            assertNull(calls[2])
+            assertEquals(12, testRows().size)
+            assertTrue(dao.pending().isEmpty())
+        } finally {
+            worker.cancelAndJoin()
+            queue.close()
+        }
+    }
+
+    @Test fun monitoringYieldsToOriginalAndResumesAfterVerifiedSave() = runBlocking {
+        val bytes = jpeg(0xff746729.toInt())
+        val shot = remote("ORIGINAL.JPG", bytes.size.toLong())
+        val watching = MutableStateFlow(false)
+        val captured = MutableStateFlow(false)
+        val hub = LinkHub(context as Fujilink)
+        val runtime = TransferRuntime(hub, dao, store, MutableStateFlow(opts.copy(mode = Mode.TETHER)), {})
+        val queue = SessionQueue("test", Mode.TETHER, true)
+        val port = object : Fixture(shot, { sink, _ ->
+            check(!watching.value && hub.live.value.jpeg == null)
+            sink(bytes, 0, bytes.size)
+        }) {
+            override fun handles() = if (captured.value) intArrayOf(shot.handle) else intArrayOf()
+            override val viewfinder = object : LiveSource {
+                private var index = 0
+                override fun read(): ByteArray {
+                    check(hub.progress.value == null)
+                    watching.value = true
+                    return byteArrayOf((++index).toByte())
+                }
+                override fun stop() { watching.value = false }
+            }
+        }
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, queue, port, {}, {}).run() }
+        try {
+            withTimeout(10_000) { hub.state.first { it.phase == Phase.READY } }
+            assertFalse(watching.value)
+            hub.monitoring.value = true
+            withTimeout(5000) { hub.live.first { it.jpeg != null } }
+            assertTrue(testRows().isEmpty())
+            captured.value = true
+            val verified = withTimeout(10_000) { hub.received.first { it != null } }!!
+            assertEquals(2, port.reads)
+            assertEquals(shot.name, verified.photo.original)
+            assertEquals(verified.photo, dao.newest().first())
+            assertEquals(1, testRows().size)
+            withTimeout(5000) { hub.live.first { it.jpeg != null } }
+            hub.monitoring.value = false
+            withTimeout(5000) { watching.first { !it } }
+            assertNull(hub.live.value.jpeg)
+            assertTrue(dao.tasks().first().isEmpty())
+        } finally {
+            worker.cancelAndJoin()
+            queue.close()
+        }
+    }
+
+    @Test fun pendingTasksRebindOnlyWhenMetadataMatchesAfterReconnect() = runBlocking {
+        val source = material("RECONNECT.RAF", ByteArray(32768) { it.toByte() }, 99)
+        val old = source.photo.copy(handle = 10, parent = 2)
+        val wrong = source.photo.copy(handle = 11, takenAt = source.photo.takenAt + 1_000)
+        dao.enqueue(listOf(old, wrong).map { TransferTask(it.key(), it, 1, true) })
+        val queue = SessionQueue("test", Mode.READER)
+        val runtime = TransferRuntime(LinkHub(context as Fujilink),dao,store,
+            MutableStateFlow(opts.copy(readerRule = Selection.MANUAL)), {})
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, queue, source, {}, {}).run() }
+        try {
+            withTimeout(12_000) { dao.photos().first { it.size == 1 } }
+            val failed = dao.tasks().first().single()
+            assertEquals(wrong.key(), failed.key)
+            assertNotNull(failed.error)
+            assertEquals(2,source.reads)
+            assertNotNull(dao.bySource(source.photo.key()))
+        } finally {
+            worker.cancelAndJoin()
+            queue.close()
+        }
+    }
+
+    @Test fun volatileSourceLostOnSecondReadKeepsOnlyVerifiedFirstCopy() = runBlocking {
+        val original = ByteArray(64 * 1024) { it.toByte() }
+        val port = object : Fixture(remote("DSCF1030.RAF", original.size.toLong()), { sink, n ->
+            if (n == 2) throw TransportLost("断线")
+            sink(original, 0, original.size)
+        }) {
+            override val info = super.info.copy(stores = listOf(Store(3, "Still", null, null, volatile = true)))
+        }
+        val result = copy(port)
+        assertEquals("源已断开，未完成复读", result.photo.sourceCheck)
+        assertArrayEquals(original, resolver.openInputStream(Uri.parse(result.photo.uri))!!.use { it.readBytes() })
+        assertEquals(1, dao.importedSince(0).first())
+        assertEquals(0, dao.queuedCount().first())
+        assertEquals(result.photo, dao.newest().first())
+    }
+
+    @Test fun lostFinalResponseCannotHideAConflictingCompleteReread() = runBlocking {
+        val payload = ByteArray(2 * 1024 * 1024 + 7) { (it * 3).toByte() }
+        val port = object : Fixture(remote("LAST.RAF", payload.size.toLong()), { sink, pass ->
+            if (pass == 2) payload[payload.lastIndex]++
+            sink(payload, 0, payload.size)
+            if (pass == 2) throw TransportLost("PTP response lost")
+        }) {
+            override val info = super.info.copy(stores = listOf(Store(3, "Still", null, null, volatile = true)))
+        }
+        val problem = runCatching { copy(port) }.exceptionOrNull()
+        assertTrue(problem is IntegrityError)
+        assertEquals(2, port.reads)
+        assertTrue(dao.photos().first().isEmpty())
+        assertEquals(1, dao.queuedCount().first())
+        assertTrue(dao.pending().isEmpty())
+        assertTrue(testRows().isEmpty())
+    }
+
+    @Test fun conflictingPrefixOnInterruptedRereadIsNeverPublishedAndDisablesPrefetch() = runBlocking {
+        for (n in listOf(3, 300_013, 1024 * 1024 + 13)) {
+            val data = ByteArray(1024 * 1024 + 37) { it.toByte() }
+            val port = object : Fixture(remote("PART$n.RAF", data.size.toLong()), { sink, _ ->
+                sink(data, 0, data.size)
+            }) {
+                override val info = super.info.copy(stores = listOf(Store(3, "Still", null, null, volatile = true)))
+                var disabled = false
+                override suspend fun reread(photo: RemotePhoto, sink: Sink) {
+                    data[n - 1]++
+                    sink(data, 0, n)
+                    throw TransportLost("test")
+                }
+                override fun disableReadAhead() { disabled = true }
+            }
+            assertTrue(runCatching { copy(port) }.exceptionOrNull() is IntegrityError)
+            assertTrue(port.disabled)
+            assertTrue(dao.photos().first().isEmpty())
+            assertTrue(dao.pending().isEmpty())
+            assertTrue(testRows().isEmpty())
+        }
+        assertEquals(3, dao.queuedCount().first())
+    }
+
+    @Test fun timingTraceDoesNotIncludeFileNameOrDigestAndSourceCheckRespectsPreference() = runBlocking {
+        val messages = mutableListOf<String>()
+        store = PhotoStore(resolver, dao, messages::add)
+        val port = material("PRIVATE.JPG", jpeg(0xff91d43c.toInt()))
+        val photo = copy(port, opts.copy(readBackSource = false)).photo
+        assertEquals(1, port.reads)
+        assertEquals("未启用源复读", photo.sourceCheck)
+        assertTrue(messages.single { "总计" in it }.contains("源复读 0 ms"))
+        assertTrue(messages.none { photo.original in it || photo.sha256 in it || folder in it })
+    }
+
+    @Test fun interruptedSecondPassPreservesTheVerifiedOriginalWithoutReportingSourceSuccess() = runBlocking {
+        val size = 1024 * 1024 + 37
+        for (count in listOf(300_013, size)) {
+            val payload = ByteArray(size) { (it + count).toByte() }
+            val port = object : Fixture(remote("SOURCE$count.RAF", size.toLong()), { sink, pass ->
+                sink(payload, 0, if (pass == 1) size else count)
+                if (pass == 2) throw PtpRefused(Op.OBJECT, 0x2019)
+            }) {
+                override val info = super.info.copy(stores = listOf(Store(3, "Still", null, null, volatile = true)))
+            }
+            val saved = copy(port).photo
+            assertEquals("相机忙，未完成复读", saved.sourceCheck)
+            assertArrayEquals(payload, resolver.openInputStream(Uri.parse(saved.uri))!!.use { it.readBytes() })
+            assertEquals(2, port.reads)
+        }
+        assertEquals(2, dao.photos().first().size)
+        assertTrue(dao.pending().isEmpty())
+        assertEquals(0, dao.queuedCount().first())
+    }
+
+    @Test fun missingFirstResponseIsNeverCountedAsACompletedOriginal() = runBlocking {
+        val payload = ByteArray(1024 * 1024 + 5)
+        val port = object : Fixture(remote("NOACK.RAF", payload.size.toLong()), { sink, _ ->
+            sink(payload, 0, payload.size)
+            throw TransportLost("PTP response lost")
+        }) {
+            override val info = super.info.copy(stores = listOf(Store(3, "Still", null, null, volatile = true)))
+        }
+        assertTrue(runCatching { copy(port) }.exceptionOrNull() is TransportLost)
+        assertEquals(1, port.reads)
+        assertTrue(dao.photos().first().isEmpty())
+        assertEquals(1, dao.queuedCount().first())
+        assertTrue(dao.pending().isEmpty())
+        assertTrue(testRows().isEmpty())
+    }
+
+    @Test fun detachAfterSuccessfulVolatileDownloadFinishesLocalVerification() = runBlocking {
+        val data = ByteArray(2 * 1024 * 1024 + 53) { (19 * it).toByte() }
+        lateinit var receiving: Job
+        val port = object : Fixture(remote("DETACH.RAF", data.size.toLong()), { sink, _ ->
+            sink(data, 0, data.size)
+            // Detach just as the successful response returns, with a short tail still buffered.
+            receiving.cancel()
+        }) {
+            override val info = super.info.copy(stores = listOf(Store(3, "Still", null, null, volatile = true)))
+        }
+        receiving = launch(start = CoroutineStart.LAZY) { copy(port) }
+        receiving.join()
+        assertTrue(receiving.isCancelled)
+        val saved = dao.photos().first().single()
+        assertEquals("临时源已不可用", saved.sourceCheck)
+        assertEquals(MessageDigest.getInstance("SHA-256").digest(data).asHex(), saved.sha256)
+        assertArrayEquals(data, resolver.openInputStream(Uri.parse(saved.uri))!!.use { it.readBytes() })
+        assertEquals(1, port.reads)
+        assertTrue(dao.pending().isEmpty())
+        assertEquals(0, dao.queuedCount().first())
+    }
+
+    @Test fun abandonedLargeCopyIsInvisibleAndCanRestartCleanly() = runBlocking {
+        val data = ByteArray(131_073) { (it * 17).toByte() }
+        val size = data.size * 40L
+        val reference = MessageDigest.getInstance("SHA-256")
+        val port = Fixture(remote("RESTART.RAF", size)) { sink, pass ->
+            repeat(40) { i ->
+                if (pass == 1 && i == 25) throw TransportLost("USB disconnected")
+                data[0] = i.toByte()
+                if (pass == 2) reference.update(data)
+                sink(data, 0, data.size)
+            }
+        }
+        assertTrue(runCatching { copy(port) }.exceptionOrNull() is TransportLost)
+        assertTrue(testRows().isEmpty())
+        assertTrue(dao.pending().isEmpty())
+        assertEquals(1, dao.queuedCount().first())
+        val saved = copy(port).photo
+        assertEquals(reference.digest().asHex(), saved.sha256)
+        assertEquals(size, saved.bytes)
+        assertEquals(3, port.reads)
+        assertEquals(1, testRows().size)
+        assertEquals(0, dao.queuedCount().first())
+        assertTrue(dao.pending().isEmpty())
+    }
+
+    @Test fun newOnlyResumesNewCapturesWithoutImportingOldBacklog() = runBlocking {
+        val first = remote("OLD.RAF", 8192, 1)
+        val second = remote("NEW.RAF", 8192, 2)
+        val port = object : Fixture(first, { sink, _ -> sink(ByteArray(8192), 0, 8192) }) {
+            override fun handles() = intArrayOf(1, 2)
+            override fun inspect(handle: Int) = if (handle == 1) first else second
+        }
+        dao.enqueue(listOf(TransferTask(first.key(), first, 1, false),
+            TransferTask(second.key(), second, 2, false, newCapture = true)))
+        val queue = SessionQueue("test", Mode.READER)
+        val runtime = TransferRuntime(LinkHub(context as Fujilink), dao, store,
+            MutableStateFlow(opts.copy(readerRule = Selection.NEW)), {})
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, queue, port, {}, {}).run() }
+        try {
+            withTimeout(10_000) { dao.newest().first { it != null } }
+            assertEquals(second.name, dao.newest().first()!!.original)
+            assertEquals(first.key(), dao.tasks().first().single().key)
+            assertEquals(2, port.reads)
+        } finally {
+            worker.cancelAndJoin()
+            queue.close()
+        }
+    }
+
+    @Test fun fujiHintsRescanReusedHandlesWithoutImportingTheEventParameter() = runBlocking {
+        val original = remote("BEFORE.RAF", 8192, 7)
+        val current = MutableStateFlow(original)
+        val events = Channel<CameraEvent>(Channel.UNLIMITED)
+        val changed = java.util.concurrent.atomic.AtomicBoolean()
+        val observed = java.util.concurrent.atomic.AtomicBoolean()
+        val port = object : Fixture(original, { _, _ -> error("queue should remain paused") }) {
+            override val info = super.info.copy(isFuji = true, usbMode = 5, bufferFree = 2,
+                stores = listOf(Store(3, "Still", null, null, volatile = true)))
+            override fun inspect(handle: Int): RemotePhoto {
+                check(handle == 7)
+                return current.value
+            }
+            override suspend fun event(waitMs: Long) = events.tryReceive().getOrNull()
+            override fun bufferChanged(): Boolean = changed.getAndSet(false).also { if (it) observed.set(true) }
+        }
+        val queue = SessionQueue("test", Mode.TETHER)
+        val runtime = TransferRuntime(LinkHub(context as Fujilink), dao, store,
+            MutableStateFlow(opts.copy(mode = Mode.TETHER)), {})
+        runtime.hub.paused.value = true
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, queue, port, {}, {}).run() }
+        try {
+            withTimeout(10_000) { runtime.hub.state.first { it.phase == Phase.READY } }
+            assertTrue(runtime.hub.notice.value.orEmpty().contains("缓存仅余 2"))
+            assertTrue(dao.tasks().first().isEmpty())
+            current.value = original.copy(name = "FIRST.RAF")
+            events.send(CameraEvent(Fuji.OBJECT_ADDED, 12345))
+            val first = withTimeout(10_000) { dao.tasks().first { it.isNotEmpty() } }.single()
+            assertTrue(first.newCapture)
+            assertEquals("FIRST.RAF", first.remote.name)
+            current.value = original.copy(name = "SECOND.RAF")
+            changed.set(true)
+            val both = withTimeout(10_000) { dao.tasks().first { it.size == 2 } }
+            assertTrue(observed.get())
+            assertNotNull(both.first().error)
+            assertNull(both.last().error)
+            assertEquals("SECOND.RAF", both.last().remote.name)
+            assertTrue(both.last().newCapture)
+        } finally {
+            worker.cancelAndJoin()
+            queue.close()
+        }
+    }
+
+    @Test fun sameMetadataAfterHandleReuseStillRequiresAnIndependentDigest() = runBlocking {
+        val present = MutableStateFlow(false)
+        val events = Channel<CameraEvent>(Channel.UNLIMITED)
+        val content = MutableStateFlow(1)
+        val port = object : Fixture(remote("SAME.RAF", 8192, 7), { sink, _ ->
+            sink(ByteArray(8192) { content.value.toByte() }, 0, 8192)
+        }) {
+            override val info = super.info.copy(isFuji = true, usbMode = 5,
+                stores = listOf(Store(3, "Still", null, null, volatile = true)))
+            override fun handles() = if (present.value) intArrayOf(7) else intArrayOf()
+            override suspend fun event(waitMs: Long) = events.tryReceive().getOrNull()?.also {
+                present.value = it.code == 0x4002
+            }
+        }
+        val queue = SessionQueue("test", Mode.TETHER)
+        val hub = LinkHub(context as Fujilink)
+        val runtime = TransferRuntime(hub, dao, store, MutableStateFlow(opts.copy(mode = Mode.TETHER)), {})
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, queue, port, {}, {}).run() }
+        try {
+            withTimeout(15_000) {
+                hub.state.first { it.phase == Phase.READY }
+                events.send(CameraEvent(0x4002, 7))
+                dao.photos().first { it.size == 1 }
+                hub.remote.first { it.singleOrNull() == port.photo }
+                hub.known.first { port.photo.key() in it }
+                events.send(CameraEvent(0x4003, 7))
+                hub.remote.first { it.isEmpty() }
+                content.value = 2
+                events.send(CameraEvent(0x4002, 7))
+                dao.photos().first { it.size == 2 }
+                content.value = 3
+                events.send(CameraEvent(0x4002, 7))
+                val saved = dao.photos().first { it.size == 3 }
+                assertEquals(3, saved.map { it.sha256 }.distinct().size)
+                assertEquals(3, saved.map { it.directory }.distinct().size)
+                assertEquals(6, port.reads)
+                assertEquals(3, testRows().size)
+                assertTrue(dao.pending().isEmpty())
+                assertTrue(dao.tasks().first().isEmpty())
+            }
+        } finally {
+            worker.cancelAndJoin()
+            queue.close()
+        }
+    }
+
+    @Test fun outOfSpacePausesAndStaysVisibleAfterNoticeClears() = runBlocking {
+        val hub = LinkHub(context as Fujilink)
+        val runtime = TransferRuntime(hub, dao, store, MutableStateFlow(opts), {})
+        val queue = SessionQueue("test", Mode.READER)
+        val port = Fixture(remote("NO_SPACE.RAF", Long.MAX_VALUE)) { _, _ -> error("unexpected read") }
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, queue, port, {}, {}).run() }
+        try {
+            withTimeout(10_000) { hub.notice.first { it == NoSpace().detail } }
+            hub.notice.value = null
+            assertTrue(hub.paused.value)
+            assertEquals(NoSpace().detail, hub.state.value.transferIssue)
+            assertEquals(1, dao.tasks().first().size)
+            assertEquals(0, port.reads)
+            assertTrue(testRows().isEmpty())
+        } finally {
+            worker.cancelAndJoin()
+            queue.close()
+        }
+    }
+
+    @Test fun restoredFailureClearsFromMonitorOnlyAfterSuccessfulRetry() = runBlocking {
+        val port = material("RETRY.RAF", ByteArray(8192))
+        val key = port.photo.key()
+        dao.enqueue(listOf(TransferTask(key, port.photo, 1, true, error = "上次校验失败")))
+        val hub = LinkHub(context as Fujilink)
+        val runtime = TransferRuntime(hub, dao, store, MutableStateFlow(opts), {})
+        val queue = SessionQueue("test", Mode.READER)
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, queue, port, {}, {}).run() }
+        try {
+            withTimeout(10_000) { hub.state.first { it.phase == Phase.READY } }
+            assertTrue(hub.state.value.transferIssue.orEmpty().contains("上次校验失败"))
+            queue.commands.send(Command.Retry(key))
+            withTimeout(10_000) { hub.received.first { it != null } }
+            assertNull(hub.state.value.transferIssue)
+            assertTrue(dao.tasks().first().isEmpty())
+            assertEquals(2, port.reads)
+        } finally {
+            worker.cancelAndJoin()
+            queue.close()
+        }
+    }
+
+    @Test fun failedTaskCanBeDismissedWithoutTouchingCameraOrPhotos() = runBlocking {
+        val port = material("VANISHED.JPG", ByteArray(4096))
+        val key = port.photo.key()
+        dao.enqueue(listOf(TransferTask(key, port.photo, 1, true, error = "原对象不可用，请在相机图库重新选择")))
+        val hub = LinkHub(context as Fujilink)
+        val runtime = TransferRuntime(hub, dao, store, MutableStateFlow(opts), {})
+        val queue = SessionQueue("test", Mode.READER)
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, queue, port, {}, {}).run() }
+        try {
+            withTimeout(10_000) { hub.state.first { it.phase == Phase.READY } }
+            assertTrue(hub.state.value.transferIssue.orEmpty().contains("原对象不可用"))
+            queue.commands.send(Command.Dismiss(key, 1))
+            withTimeout(10_000) { hub.state.first { it.transferIssue == null } }
+            assertTrue(dao.tasks().first().isEmpty())
+            assertEquals(0, port.reads)
+            assertTrue(testRows().isEmpty())
+        } finally {
+            worker.cancelAndJoin()
+            queue.close()
+        }
+    }
+
+    @Test fun oldDismissCannotRemoveARetriedOrReplacedTask() = runBlocking {
+        val p = remote("KEEP.JPG", 4096)
+        val task = TransferTask(p.key(), p, 1, true)
+        dao.enqueue(listOf(task))
+        assertEquals(0, dao.dismissFailed(task.key, 1))
+        val next = task.copy(enqueued = 2, error = "中断")
+        dao.update(next)
+        assertEquals(0, dao.dismissFailed(task.key, 1))
+        assertEquals(next, dao.tasks().first().single())
+    }
+
+    @Test fun growingCaptureRestartsItsOwnWaitAndNeverDownloadsTheEarlyLength() = runBlocking {
+        val hub = LinkHub(context as Fujilink)
+        val queue = SessionQueue("test", Mode.TETHER)
+        val data = ByteArray(1024 * 1024 + 17) { (it * 7).toByte() }
+        val first = remote("GROW.RAF", 67)
+        val grown = first.copy(bytes = data.size.toLong(), modifiedAt = first.takenAt + 1)
+        val options = MutableStateFlow(opts.copy(mode = Mode.TETHER))
+        val port = object : Fixture(first, { sink, _ -> sink(data, 0, data.size) }) {
+            var eventNo = 0
+            var changed = 0L
+            override fun handles() = if (eventNo == 0) intArrayOf() else intArrayOf(first.handle)
+            override suspend fun event(waitMs: Long): CameraEvent? = when (eventNo++) {
+                0 -> CameraEvent(0x4002, first.handle)
+                1 -> CameraEvent(0x4009, first.handle)
+                else -> null
+            }
+            override fun inspect(handle: Int): RemotePhoto {
+                if (eventNo == 1) return first
+                if (changed == 0L) changed = SystemClock.elapsedRealtime()
+                return grown
+            }
+            override suspend fun stream(photo: RemotePhoto, sink: Sink) {
+                check(photo == grown && changed > 0 && SystemClock.elapsedRealtime() - changed >= 260)
+                super.stream(photo, sink)
+            }
+        }
+        val engine = TransferEngine(TransferRuntime(hub, dao, store, options, {}), queue, port, {}, {})
+        val worker = launch(Dispatchers.IO) { engine.run() }
+        try {
+            val result = withTimeout(10_000) { dao.photos().first { it.isNotEmpty() }.single() }
+            assertEquals(grown.bytes, result.bytes)
+            assertEquals(2, port.reads)
+            assertEquals("源文件复读一致", result.sourceCheck)
+            assertArrayEquals(data, resolver.openInputStream(Uri.parse(result.uri))!!.use { it.readBytes() })
+            assertTrue(dao.tasks().first().isEmpty())
+            assertNull(dao.bySource(first.key()))
+            assertEquals(result, dao.bySource(grown.key()))
+        } finally {
+            queue.close()
+            worker.cancelAndJoin()
+        }
+    }
+
+    @Test fun gracefulStopDuringCopyStillVerifiesCurrentAndLeavesNextQueued() = runBlocking {
+        val hub = LinkHub(context as Fujilink)
+        val queue = SessionQueue("test", Mode.READER)
+        val bytes = ByteArray(1024 * 1024 + 17) { it.toByte() }
+        val port = object : Fixture(remote("KEEP.JPG", bytes.size.toLong()), { sink, pass ->
+            if (pass == 1) queue.close()
+            sink(bytes, 0, bytes.size)
+        }) {
+            override fun handles() = intArrayOf(1, 2)
+            override fun inspect(handle: Int) = if (handle == 1) photo else photo.copy(handle = 2, name = "NEXT.JPG")
+        }
+        val engine = TransferEngine(TransferRuntime(hub, dao, store, MutableStateFlow(opts), {}), queue, port, {}, {})
+        withTimeout(10_000) { launch(Dispatchers.IO) { engine.run() }.join() }
+        assertEquals(2, port.reads)
+        assertEquals("源文件复读一致", dao.photos().first().single().sourceCheck)
+        assertEquals("NEXT.JPG", dao.tasks().first().single().remote.name)
+        assertTrue(dao.pending().isEmpty())
+    }
+
+    @Test fun noSpaceStopsBeforeAllocationOrCameraRead() {
+        val port = Fixture(remote("BIG.RAF", Long.MAX_VALUE)) { _, _ -> error("不应读取") }
+        assertThrows(NoSpace::class.java) { runBlocking { copy(port) } }
+        assertEquals(0, port.reads)
+        assertTrue(testRows().isEmpty())
+    }
+}

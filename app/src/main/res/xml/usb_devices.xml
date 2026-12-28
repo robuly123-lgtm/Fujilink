@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fujifilm 0x04cb; the product ID may vary with firmware and connection mode. -->
+    <usb-device vendor-id="1227"/>
+    <usb-device class="6" subclass="1" protocol="1"/>
+</resources>

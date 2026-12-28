@@ -1,0 +1,17 @@
+.toolchain/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+**/build/
+local.properties
+signing.properties
+.signing/
+*.jks
+*.keystore
+*.p12
+*.log
+captures/
+.externalNativeBuild/
+dist/
+.fujilink-dev/
