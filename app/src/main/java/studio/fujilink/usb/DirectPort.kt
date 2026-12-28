@@ -2,6 +2,7 @@ package studio.fujilink.usb
 
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import studio.fujilink.R
 import studio.fujilink.core.*
 
 /** Standard USB PTP streaming plus a narrowly gated X-T5 connection profile. */
@@ -40,10 +41,10 @@ internal class DirectPort private constructor(
     }
 
     private fun initialize(consent: Consent?) {
-        wire.drainStale().takeIf { it > 0 }?.let { trace("清理上次中断的残留数据 · $it 字节") }
+        wire.drainStale().takeIf { it > 0 }?.let { trace(tr(R.string.usb_trace_drain_stale, it)) }
         pipe.open()
         data = PtpData(pipe.data(Op.DEVICE)).device()
-        trace("GetDeviceInfo · ${data.operations.size} 项操作 / ${data.events.size} 类事件")
+        trace(tr(R.string.usb_trace_device_info, data.operations.size, data.events.size))
         val camera = fingerprint(data.manufacturer, data.model, data.serial, device.vendorId)
         info = CameraInfo(
             camera, data.model.ifBlank { device.safeName() }, data.version, "USB PTP · Bulk",
@@ -55,16 +56,16 @@ internal class DirectPort private constructor(
         val xt5 = fuji && mode == Mode.TETHER && info.usbMode == 5 &&
             data.model.trim().equals("X-T5", true) && data.manufacturer.trim().equals("FUJIFILM", true)
         pollChanges = xt5 && Op.PROP in data.operations && Fuji.CHANGES in data.properties
-        if (pollChanges) trace("X-T5 · 机身声明 D212，保留定时目录扫描")
+        if (pollChanges) trace(tr(R.string.usb_trace_d212_scan))
         if (consent != null && (consent.mirror || consent.cameraPriority)) {
             if (!xt5 || !data.operations.containsAll(listOf(Op.PROP_DESC, Op.PROP, Op.SET_PROP))
-            ) throw ModeError("无法核实 X-T5 联机会话，不会写入机身设置")
+            ) throw ModeError(tr(R.string.usb_cannot_verify_tether_session))
             if (consent.mirror) requestOne(Fuji.MEDIA, setOf(1, 2, 3, 4))
             if (consent.cameraPriority) requestOne(Fuji.PRIORITY, setOf(1, 2))
             refresh()
             if ((consent.mirror && info.mediaRecord != 1) ||
                 (consent.cameraPriority && info.priority != 1))
-                throw ModeError("机身未保持请求的设置；请勿拍摄，先确认写卡状态")
+                throw ModeError(tr(R.string.usb_requested_setting_not_kept))
         }
         if (xt5) viewfinder = pipe.xt5Viewfinder(device.productId, data, info) { info }
     }
@@ -72,12 +73,12 @@ internal class DirectPort private constructor(
     private fun requestOne(code: Int, allowed: Set<Int>) {
         val before = scalar(code)
         if (before == 1) return
-        if (before !in allowed) throw ModeError("无法确认 ${code.hex()} 当前值，请退出菜单或回放后重连")
+        if (before !in allowed) throw ModeError(tr(R.string.usb_cannot_confirm_property, code.hex()))
         if (code !in data.properties || !PtpData(pipe.data(Op.PROP_DESC, code, limit = 256)).writableOne(code, allowed))
-            throw ModeError("机身未报告兼容的 ${code.hex()} 属性，未执行请求")
+            throw ModeError(tr(R.string.usb_property_not_compatible, code.hex()))
         pipe.requestCameraPreference(code)
-        if (scalar(code) != 1) throw ModeError("机身拒绝 ${code.hex()}，请勿拍摄并核对写卡设置")
-        trace("${code.hex()} · 已读回 1，仍须检查实体卡")
+        if (scalar(code) != 1) throw ModeError(tr(R.string.usb_property_refused, code.hex()))
+        trace(tr(R.string.usb_trace_property_readback, code.hex()))
     }
 
     private fun property(code: Int): PtpData? {
@@ -99,10 +100,10 @@ internal class DirectPort private constructor(
         }
         if (changed == null) {
             pollChanges = false
-            trace("D212 不可用 · 继续按目录检测新照片")
+            trace(tr(R.string.usb_trace_d212_unavailable))
         }
         if (changed == true) {
-            trace("D212 · 检测到 D20E 变化")
+            trace(tr(R.string.usb_trace_d212_changed))
             refreshSlots = true
         }
         return changed == true
@@ -117,7 +118,7 @@ internal class DirectPort private constructor(
     override fun refresh(): CameraInfo {
         val usbMode = if (fuji) scalar(Fuji.MODE) ?: info.usbMode else null
         val ids = PtpData(pipe.data(Op.STORES)).ids()
-        if (ids.size > 128) throw LinkError("PTP 存储区数量异常")
+        if (ids.size > 128) throw LinkError(tr(R.string.usb_store_count_invalid))
         val stores = ids.distinct().filter { (it and 0xffff) != 0 }.map { id ->
             val store = try { PtpData(pipe.data(Op.STORE_INFO, id)).store(id, fuji) }
             catch (_: PtpRefused) { Store(id, "", null, null) }
@@ -173,19 +174,19 @@ internal class DirectPort private constructor(
     private fun readOriginal(photo: RemotePhoto, prefetch: Boolean, sink: Sink) {
         if (!photo.isReady() || photo.bytes > 0xffff_fff2L ||
             isLive(fuji && info.looksTethered(), photo.storage, photo.handle))
-            throw LinkError("对象不属于可读取的 PTP 原图")
+            throw LinkError(tr(R.string.usb_object_not_original))
         pipe.objectStream(photo.handle, photo.bytes, prefetch, sink)
     }
 
     override fun disableReadAhead() {
-        if (readAheadAllowed) trace("校验异常，本次会话后续复读使用同步读取")
+        if (readAheadAllowed) trace(tr(R.string.usb_trace_prefetch_disabled))
         readAheadAllowed = false
     }
 
     override suspend fun event(waitMs: Long): CameraEvent? {
         if (!interruptOk || pipe.interrupted) return null
         return try { wire.event(waitMs) } catch (_: Exception) {
-            trace("中断事件不可用 · 继续扫描对象")
+            trace(tr(R.string.usb_trace_interrupt_unavailable))
             interruptOk = false
             null
         }
@@ -193,6 +194,6 @@ internal class DirectPort private constructor(
 
     override fun close() {
         val confirmed = try { pipe.close() } finally { wire.close() }
-        if (!confirmed) throw LinkError("机身未确认结束取景或关闭会话，请检查机身状态和原图，勿直接拔线")
+        if (!confirmed) throw LinkError(tr(R.string.usb_close_unconfirmed))
     }
 }

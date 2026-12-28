@@ -1,6 +1,7 @@
 package studio.fujilink.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,11 +28,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import studio.fujilink.MainViewModel
+import studio.fujilink.R
 import studio.fujilink.core.*
 
-private enum class Tab(val title: String) {
-    MONITOR("监看"), HOME("连接与传输"), CAMERA("相机图库"),
-    QUEUE("传输任务"), LOCAL("本地相册"), SETTINGS("软件设置")
+private enum class Tab(@StringRes val titleRes: Int) {
+    MONITOR(R.string.tab_monitor), HOME(R.string.tab_connection), CAMERA(R.string.tab_camera),
+    QUEUE(R.string.tab_queue), LOCAL(R.string.tab_local), SETTINGS(R.string.tab_settings)
 }
 
 @Composable internal fun FujilinkApp(vm: MainViewModel) {
@@ -96,23 +99,23 @@ private enum class Tab(val title: String) {
                             TextButton({ tab = Tab.MONITOR }, Modifier.align(Alignment.CenterStart),
                                 colors = ButtonDefaults.textButtonColors(contentColor = White)) {
                                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(19.dp))
-                                Text("返回监看", Modifier.padding(start = 6.dp), fontSize = 14.sp)
+                                Text(stringResource(R.string.back_to_monitor), Modifier.padding(start = 6.dp), fontSize = 14.sp)
                             }
-                            Text(tab.title, Modifier.align(Alignment.Center), fontSize = 17.sp,
+                            Text(stringResource(tab.titleRes), Modifier.align(Alignment.Center), fontSize = 17.sp,
                                 letterSpacing = .5.sp, fontWeight = FontWeight.Medium)
                             Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
                                 when (tab) {
                                     Tab.CAMERA -> if (link.connected) IconButton(vm::refresh) {
-                                        Icon(Icons.Outlined.Refresh, "重新扫描")
+                                        Icon(Icons.Outlined.Refresh, stringResource(R.string.action_rescan))
                                     }
                                     Tab.LOCAL -> IconToggleButton(favorites, { favorites = it }) {
                                         Icon(if (favorites) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                            "仅收藏", tint = if (favorites) Green else White)
+                                            stringResource(R.string.action_favorites_only), tint = if (favorites) Green else White)
                                     }
                                     Tab.QUEUE -> {
                                         val paused by vm.paused.collectAsStateWithLifecycle()
                                         if (count > 0 || paused) TextButton(vm::pause) {
-                                            Text(if (paused) "继续" else "暂停")
+                                            Text(stringResource(if (paused) R.string.action_resume else R.string.action_pause))
                                         }
                                     }
                                     else -> Unit
@@ -147,12 +150,12 @@ private enum class Tab(val title: String) {
         }
         if (link.phase == Phase.CONFIRM) key(link.usbName) { RiskDialog(vm) }
         if (disconnect) {
-            AlertDialog(onDismissRequest = { disconnect = false }, title = { Text("断开 USB 会话？") },
-                text = { Text(if (link.sessionMode == Mode.TETHER)
-                    "请先停止拍摄，核对已保存的原图。断开后机身缓存可能丢失。等应用提示会话已关闭，再关相机、拔线。直接拔线可能使相机无法关机。"
-                    else "应用会等待当前文件处理结束，保留未完成的队列。等会话关闭后再关相机、拔线。") },
-                confirmButton = { TextButton({ disconnect = false; vm.disconnect() }) { Text("断开", color = Error) } },
-                dismissButton = { TextButton({ disconnect = false }) { Text("取消") } })
+            AlertDialog(onDismissRequest = { disconnect = false }, title = { Text(stringResource(R.string.disconnect_title)) },
+                text = { Text(stringResource(if (link.sessionMode == Mode.TETHER)
+                    R.string.disconnect_tether_message else R.string.disconnect_reader_message)) },
+                confirmButton = { TextButton({ disconnect = false; vm.disconnect() }) {
+                    Text(stringResource(R.string.action_disconnect), color = Error) } },
+                dismissButton = { TextButton({ disconnect = false }) { Text(stringResource(R.string.action_cancel)) } })
         }
     }
 }
@@ -165,7 +168,7 @@ private enum class Tab(val title: String) {
     }
     Box {
         IconButton({ expanded = true }) {
-            Icon(Icons.Outlined.MoreHoriz, "更多功能", tint = White)
+            Icon(Icons.Outlined.MoreHoriz, stringResource(R.string.action_more_tools), tint = White)
         }
         DropdownMenu(expanded, { expanded = false }, containerColor = Panel, shape = ButtonShape) {
             val choices = buildList<Tab?> {
@@ -182,7 +185,8 @@ private enum class Tab(val title: String) {
                             color = Divider, thickness = .5.dp)
                         DropdownMenuItem(
                             modifier = Modifier.width(156.dp),
-                            text = { Text(item?.title ?: "X-T5 连接指南", fontSize = 15.sp, fontWeight = FontWeight.Normal) },
+                            text = { Text(item?.let { stringResource(it.titleRes) } ?: stringResource(R.string.xt5_connection_guide),
+                                fontSize = 15.sp, fontWeight = FontWeight.Normal) },
                             trailingIcon = if (item == Tab.QUEUE && count > 0) {
                                 { Text(if (count > 999) "999+" else "$count", color = Green) }
                             } else null,
@@ -211,36 +215,40 @@ private enum class Tab(val title: String) {
             Column(Modifier.padding(horizontal = 22.dp, vertical = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.WarningAmber, null, tint = Amber)
-                    Text("联机可能不写卡", Modifier.padding(start = 9.dp), fontSize = 19.sp, fontWeight = FontWeight.Medium)
+                    Text(stringResource(R.string.risk_title), Modifier.padding(start = 9.dp), fontSize = 19.sp, fontWeight = FontWeight.Medium)
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
-                    Text("机身请选择 USB TETHER 自动拍摄（AUTO），勿用固定模式。照片仅存于缓存时，断线、关机或缓存满会丢片。",
+                    Text(stringResource(R.string.risk_body),
                         color = White, fontSize = 15.sp, lineHeight = 21.sp)
-                    Text("默认只读取景并接收原图。先试拍并核对存储卡。",
+                    Text(stringResource(R.string.risk_default_readonly),
                         Modifier.padding(top = 6.dp), color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
                     if (monitor) {
-                        CheckLine("连续取景：允许清除本次临时预览", previewCleanup) { previewCleanup = it; agreed = false }
-                        Text("仅清除 X-T5 取景区的 0x80000001，不删除原图。未勾选时部分机身只返回首帧。",
+                        CheckLine(stringResource(R.string.risk_preview_cleanup), previewCleanup) { previewCleanup = it; agreed = false }
+                        Text(stringResource(R.string.risk_preview_cleanup_note),
                             color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
                     }
                     TextButton({ advanced = !advanced }, contentPadding = PaddingValues(0.dp)) {
-                        Text(if (advanced) "收起 X-T5 选项" else "X-T5 取景与写卡选项")
+                        Text(stringResource(if (advanced) R.string.risk_options_collapse else R.string.risk_options_expand))
                         Icon(if (advanced) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
                     }
                     if (advanced || mirror || priority || !monitor) {
-                        CheckLine("请求实时取景", monitor) { monitor = it; previewCleanup = false; agreed = false }
-                        Text("以下两项会修改机身连接设置，可能保留到下次开机，仍须验卡。", fontSize = 12.sp, color = Amber)
-                        CheckLine("请求机身同时记录 RAW + JPEG", mirror) { mirror = it; agreed = false }
-                        CheckLine("请求机身优先，保留实体快门", priority) { priority = it; agreed = false }
+                        CheckLine(stringResource(R.string.risk_request_live), monitor) { monitor = it; previewCleanup = false; agreed = false }
+                        Text(stringResource(R.string.risk_write_warning), fontSize = 12.sp, color = Amber)
+                        CheckLine(stringResource(R.string.risk_request_raw_jpeg), mirror) { mirror = it; agreed = false }
+                        CheckLine(stringResource(R.string.risk_request_camera_priority), priority) { priority = it; agreed = false }
                     }
-                    if (mirror || priority) CheckLine("我已选择 AUTO 并确认修改设置", agreed) { agreed = it }
+                    if (mirror || priority) CheckLine(stringResource(R.string.risk_confirm), agreed) { agreed = it }
                 }
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(vm::disconnect) { Text("取消") }
+                    TextButton(vm::disconnect) { Text(stringResource(R.string.action_cancel)) }
                     Button({ vm.confirm(mirror, priority, monitor, previewCleanup) }, enabled = (!mirror && !priority) || agreed,
                         shape = ButtonShape, colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Ink)) {
-                        Text(if (mirror || priority) "应用请求并连接" else if (monitor) "已选 AUTO，开始监看" else "已选 AUTO，仅收照片")
+                        Text(stringResource(when {
+                            mirror || priority -> R.string.risk_apply_connect
+                            monitor -> R.string.risk_start_monitor
+                            else -> R.string.risk_collect_only
+                        }))
                     }
                 }
             }

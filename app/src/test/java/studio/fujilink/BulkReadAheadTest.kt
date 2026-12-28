@@ -2,6 +2,7 @@ package studio.fujilink
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.BeforeClass
 import org.junit.Test
 import studio.fujilink.core.*
 import studio.fujilink.transfer.TransferWindow
@@ -15,6 +16,10 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeoutException
 
 class BulkReadAheadTest {
+    companion object {
+        @BeforeClass @JvmStatic fun localization() = TestText.install()
+    }
+
     /** Test-only USB endpoint. Checks all transfer boundaries, including the response. */
     private class Endpoint(size: Int = 2 * 1024 * 1024 + 91, val first: Int = 500) : Wire, BulkQueue {
         val payload = ByteArray(size) { (it * 37 + (it ushr 11)).toByte() }

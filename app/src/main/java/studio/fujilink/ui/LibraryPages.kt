@@ -23,12 +23,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import studio.fujilink.MainViewModel
+import studio.fujilink.R
 import studio.fujilink.core.*
 import studio.fujilink.data.*
 import studio.fujilink.preview.PhotoDecoder
@@ -66,35 +69,37 @@ import studio.fujilink.preview.PhotoDecoder
     val showing = remember(slot, catalog) { catalog.filter { slot == null || it.storage == slot } }
     Column(Modifier.fillMaxSize()) {
         if (!link.connected) {
-            Empty(Icons.Outlined.SdCard, "未连接相机", "连接后可浏览相机开放的存储区，\n选择需要导入的原图。",
-                Modifier.weight(1f), "前往连接", connect)
+            Empty(Icons.Outlined.SdCard, stringResource(R.string.gallery_disconnected_title),
+                stringResource(R.string.gallery_disconnected_hint),
+                Modifier.weight(1f), stringResource(R.string.action_go_connect), connect)
             return
         }
         if (stores.size > 1) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(slot == null, { slot = null }, { Text("全部") })
+                FilterChip(slot == null, { slot = null }, { Text(stringResource(R.string.gallery_filter_all)) })
                 stores.forEachIndexed { i, s ->
-                    FilterChip(slot == s.id, { slot = s.id }, { Text("存储区 ${i+1}") })
+                    FilterChip(slot == s.id, { slot = s.id }, { Text(stringResource(R.string.gallery_store, i + 1)) })
                 }
             }
         }
         if (link.phase == Phase.SCANNING) {
-            Text("扫描中  ${link.scanned} / ${link.total}", fontSize = 13.sp, color = Muted)
+            Text(stringResource(R.string.gallery_scanning, link.scanned, link.total), fontSize = 13.sp, color = Muted)
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
         }
         if (showing.isEmpty()) {
-            Empty(Icons.Outlined.Collections, "暂无可读照片", when {
-                link.phase == Phase.SCANNING -> "正在读取照片目录"
-                link.sessionMode == Mode.TETHER -> "联机模式可能只开放新拍摄的照片。\n查看存储卡请使用 USB 读卡器模式。"
-                else -> "请检查相机的存储卡或点击刷新"
-            }, Modifier.weight(1f))
+            Empty(Icons.Outlined.Collections, stringResource(R.string.gallery_empty_title), stringResource(when {
+                link.phase == Phase.SCANNING -> R.string.gallery_reading
+                link.sessionMode == Mode.TETHER -> R.string.gallery_tether_empty
+                else -> R.string.gallery_reader_empty
+            }), Modifier.weight(1f))
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${showing.size} 个原图文件", color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(pluralStringResource(R.plurals.gallery_original_count, showing.size, showing.size),
+                    color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 TextButton({
                     if (selected.isNotEmpty()) selected.clear()
                     else showing.forEach { if (it.key() !in known) selected[it.key()] = true }
-                }) { Text(if (selected.isEmpty()) "选择未导入" else "清空选择") }
+                }) { Text(stringResource(if (selected.isEmpty()) R.string.action_select_unseen else R.string.action_clear_selection)) }
             }
             LazyVerticalGrid(GridCells.Adaptive(102.dp), Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -107,10 +112,11 @@ import studio.fujilink.preview.PhotoDecoder
                             .then(if (on) Modifier.border(2.dp, Green, ButtonShape) else Modifier)) {
                             CameraThumb(vm, photo, Modifier.fillMaxSize())
                             Icon(if (on) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                                if (on) "已选择" else "选择", Modifier.align(Alignment.TopEnd).padding(6.dp)
+                                stringResource(if (on) R.string.content_selected else R.string.action_select),
+                                Modifier.align(Alignment.TopEnd).padding(6.dp)
                                     .size(20.dp).background(Color.Black.copy(.45f), CircleShape),
                                 tint = if (on) Green else White)
-                            if (key in known) Label("已导入", Modifier.align(Alignment.BottomStart))
+                            if (key in known) Label(stringResource(R.string.label_imported), Modifier.align(Alignment.BottomStart))
                         }
                         Text(photo.name, color = if (on) Green else White, maxLines = 1, fontSize = 11.sp,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
@@ -118,7 +124,7 @@ import studio.fujilink.preview.PhotoDecoder
                     }
                 }
             }
-            if (selected.isNotEmpty()) Primary("导入所选  ${selected.size}", Icons.Outlined.Download,
+            if (selected.isNotEmpty()) Primary(stringResource(R.string.action_import_selected, selected.size), Icons.Outlined.Download,
                 Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                 vm.import(selected.keys.toSet())
                 selected.clear()
@@ -139,13 +145,14 @@ import studio.fujilink.preview.PhotoDecoder
     Column(Modifier.fillMaxSize()) {
         if (showing.isEmpty()) {
             Empty(if (favorites) Icons.Outlined.FavoriteBorder else Icons.Outlined.CropOriginal,
-                if (favorites) "暂无收藏" else "还没有导入照片",
-                if (favorites) "在预览中点按爱心即可收藏" else "校验通过的原图会显示在这里，\n也会保存到手机的 Pictures 目录。",
-                Modifier.weight(1f), if (favorites) "查看全部" else "前往连接",
+                stringResource(if (favorites) R.string.album_favorites_empty_title else R.string.album_empty_title),
+                stringResource(if (favorites) R.string.album_favorites_empty_hint else R.string.album_empty_hint),
+                Modifier.weight(1f), stringResource(if (favorites) R.string.action_view_all else R.string.action_go_connect),
                 emptyAction)
             return
         }
-        Text("${if (favorites) "已收藏" else "已导入"} ${showing.size} 张", color = Muted, fontSize = 13.sp,
+        Text(pluralStringResource(if (favorites) R.plurals.album_count_favorites else R.plurals.album_count_imported,
+            showing.size, showing.size), color = Muted, fontSize = 13.sp,
             modifier = Modifier.padding(bottom = 14.dp))
         LazyVerticalGrid(GridCells.Adaptive(104.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
@@ -153,7 +160,7 @@ import studio.fujilink.preview.PhotoDecoder
                 Box(Modifier.aspectRatio(1f).clip(ButtonShape).clickable { open(photo.sha256) }) {
                     LocalThumb(photo, Modifier.fillMaxSize())
                     Label(extension(photo.original), Modifier.align(Alignment.BottomStart))
-                    if (photo.favorite) Icon(Icons.Filled.Favorite, "已收藏",
+                    if (photo.favorite) Icon(Icons.Filled.Favorite, stringResource(R.string.content_favorite),
                         Modifier.align(Alignment.TopEnd).padding(6.dp).size(17.dp), tint = White)
                     if (photo.stars > 0) Label("★ ${photo.stars}", Modifier.align(Alignment.BottomEnd))
                 }
@@ -178,26 +185,29 @@ import studio.fujilink.preview.PhotoDecoder
     val opts by vm.settings.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         if (tasks.isEmpty() && photos.isEmpty()) {
-            Empty(Icons.Outlined.SwapVert, "没有传输任务", "开始导入后，可在这里查看速度和校验结果。",
-                Modifier.weight(1f), "查看相机图库", gallery)
+            Empty(Icons.Outlined.SwapVert, stringResource(R.string.queue_empty_title),
+                stringResource(R.string.queue_empty_hint),
+                Modifier.weight(1f), stringResource(R.string.action_view_camera_gallery), gallery)
             return
         }
-        if (paused) Text(if (progress == null) "队列已暂停" else "当前文件完成后暂停", color = Amber, fontSize = 13.sp)
+        if (paused) Text(stringResource(if (progress == null) R.string.queue_paused else R.string.queue_pausing_current),
+            color = Amber, fontSize = 13.sp)
         LazyColumn(contentPadding = PaddingValues(bottom = 15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             if (tasks.isNotEmpty()) {
-                item { Section("待完成  ·  ${tasks.size}") }
+                item { Section(stringResource(R.string.queue_section_pending, tasks.size)) }
                 items(tasks, key = { "t${it.key}" }) { t ->
                     val p = progress?.takeIf { it.key == t.key }
                     val obj = t.remote
                     val state = when {
-                        p != null -> p.stage.title + if (p.attempt > 1) " · 第 ${p.attempt} 次" else ""
+                        p != null -> if (p.attempt > 1) stringResource(R.string.queue_state_attempt,
+                            stringResource(p.stage.titleRes), p.attempt) else stringResource(p.stage.titleRes)
                         t.error != null -> t.error
-                        !link.connected || link.camera?.identity != obj.camera -> "等待原相机重连"
-                        paused -> "已暂停"
-                        !t.manual && (!opts.auto || opts.rule == Selection.MANUAL) -> "等待启用自动传输"
-                        !t.manual && !t.newCapture && opts.rule == Selection.NEW -> "已切换为仅新拍"
-                        !t.manual && obj.kind()?.let { !opts.filter.accepts(it) } == true -> "当前格式已排除"
-                        else -> "等待传输"
+                        !link.connected || link.camera?.identity != obj.camera -> stringResource(R.string.queue_wait_camera)
+                        paused -> stringResource(R.string.queue_state_paused)
+                        !t.manual && (!opts.auto || opts.rule == Selection.MANUAL) -> stringResource(R.string.queue_wait_auto)
+                        !t.manual && !t.newCapture && opts.rule == Selection.NEW -> stringResource(R.string.queue_state_new_only)
+                        !t.manual && obj.kind()?.let { !opts.filter.accepts(it) } == true -> stringResource(R.string.queue_state_filtered)
+                        else -> stringResource(R.string.queue_wait_transfer)
                     }
                     PanelBox {
                         Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -208,18 +218,19 @@ import studio.fujilink.preview.PhotoDecoder
                                 Text(state, fontSize = 12.sp, color = if (t.error != null) Error else if (p != null) Green else Muted)
                             }
                             if (t.error != null || (!t.manual && p == null && !opts.accepts(obj, t.newCapture)))
-                                IconButton({ vm.retry(t) }) { Icon(Icons.Outlined.Refresh, "重试", tint = Green) }
+                                IconButton({ vm.retry(t) }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.action_retry), tint = Green) }
                             if (t.error != null) IconButton({ vm.dismiss(t) }) {
-                                Icon(Icons.Outlined.Close, "忽略失败任务", tint = Muted, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Outlined.Close, stringResource(R.string.action_dismiss_failed), tint = Muted,
+                                    modifier = Modifier.size(20.dp))
                             }
                         }
                         if (p != null) {
                             Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
                                 ProgressLine(p)
                                 if (p.ratio != null) {
-                                    Text("${if (p.bytes == 0L) "0 B" else bytes(p.bytes)} / ${bytes(p.total)}  ·  " +
-                                        "${p.ratio?.let { "${(it*100).toInt()}%" } ?: "—"}  ·  ${rate(p.bytesPerSecond)} MB/s" +
-                                        (p.secondsLeft?.let { "  ·  约 $it 秒" } ?: ""),
+                                    val summary = "${if (p.bytes == 0L) "0 B" else bytes(p.bytes)} / ${bytes(p.total)}  ·  " +
+                                        "${p.ratio?.let { "${(it*100).toInt()}%" } ?: "—"}  ·  ${rate(p.bytesPerSecond)} MB/s"
+                                    Text(p.secondsLeft?.let { stringResource(R.string.queue_progress_eta, summary, it) } ?: summary,
                                         modifier = Modifier.padding(top = 9.dp), color = Muted, fontSize = 11.sp)
                                 }
                             }
@@ -227,7 +238,7 @@ import studio.fujilink.preview.PhotoDecoder
                     }
                 }
             }
-            if (photos.isNotEmpty()) item { Section("已校验  ·  ${photos.size}") }
+            if (photos.isNotEmpty()) item { Section(stringResource(R.string.queue_section_verified, photos.size)) }
             items(photos, key = { it.sha256 }) { photo ->
                 Row(Modifier.fillMaxWidth().clip(ButtonShape).background(Panel).clickable { open(photo.sha256) }
                     .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -238,12 +249,14 @@ import studio.fujilink.preview.PhotoDecoder
                         val speed = if (photo.elapsedMs > 0) rate(photo.bytes * 1000 / photo.elapsedMs) else "—"
                         Text("${bytes(photo.bytes)} · $speed MB/s · ${displayDate(photo.importedAt, "MM-dd HH:mm")}",
                             color = Muted, fontSize = 11.sp)
-                        Text("落盘 SHA-256 一致 · ${photo.sourceCheck}",
+                        Text(stringResource(R.string.queue_verified_line, localizedSourceCheck(photo.sourceCheck)),
                             color = if (photo.sourceIncomplete()) Amber else Green, fontSize = 11.sp)
                     }
                     if (photo.sourceIncomplete())
-                        Icon(Icons.Outlined.WarningAmber, "源复读未完成", tint = Amber, modifier = Modifier.size(19.dp))
-                    else Icon(Icons.Outlined.CheckCircle, "校验完成", tint = Green, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Outlined.WarningAmber, stringResource(R.string.content_source_incomplete),
+                            tint = Amber, modifier = Modifier.size(19.dp))
+                    else Icon(Icons.Outlined.CheckCircle, stringResource(R.string.content_verification_complete),
+                        tint = Green, modifier = Modifier.size(19.dp))
                 }
             }
         }

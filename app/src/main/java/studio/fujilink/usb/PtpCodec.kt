@@ -1,5 +1,6 @@
 package studio.fujilink.usb
 
+import studio.fujilink.R
 import studio.fujilink.core.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -102,7 +103,7 @@ internal fun little(data: ByteArray): ByteBuffer = ByteBuffer.wrap(data).order(B
 internal class PtpData(data: ByteArray) {
     private val b = little(data)
     private fun need(n: Int) {
-        if (n < 0 || b.remaining() < n) throw LinkError("PTP 数据集长度异常")
+        if (n < 0 || b.remaining() < n) throw LinkError(tr(R.string.ptp_dataset_length_invalid))
     }
     fun u8(): Int { need(1); return b.get().toInt() and 255 }
     fun u16(): Int { need(2); return b.short.toInt() and 65535 }
@@ -119,7 +120,7 @@ internal class PtpData(data: ByteArray) {
     }
     private fun count(stride: Int): Int {
         val n = i32()
-        if (n !in 0..(b.remaining() / stride) || n > 1_000_000) throw LinkError("PTP 数组长度异常")
+        if (n !in 0..(b.remaining() / stride) || n > 1_000_000) throw LinkError(tr(R.string.ptp_array_length_invalid))
         return n
     }
     fun ids() = IntArray(count(4)) { i32() }
@@ -232,16 +233,16 @@ internal fun isLive(fuji: Boolean, id: Int, handle: Int) =
     fuji && (id == FUJI_LIVE || handle == FUJI_LIVE_HANDLE)
 
 internal class PtpRefused(val operation: Int, val response: Int) :
-    LinkError("PTP ${operation.hex()} → ${response.hex()} · " + when (response) {
-        0x2002 -> "相机通用错误"
-        0x2003 -> "会话未建立"
-        0x2005 -> "不支持此操作"
-        0x2008 -> "照片对象不可用"
-        0x200a -> "不支持此属性"
-        0x200f -> "相机拒绝访问"
-        0x2019 -> "相机忙"
-        0x201e -> "会话已被占用"
-        0xa001 -> "请退出菜单或回放，轻按机身快门返回拍摄"
-        0xa002 -> "机身拒绝切换，请先检查临时缓存中的原图"
-        else -> "相机未接受请求"
-    })
+    LinkError("PTP ${operation.hex()} → ${response.hex()} · " + tr(when (response) {
+        0x2002 -> R.string.ptp_refused_generic
+        0x2003 -> R.string.ptp_refused_no_session
+        0x2005 -> R.string.ptp_refused_operation
+        0x2008 -> R.string.ptp_refused_object
+        0x200a -> R.string.ptp_refused_property
+        0x200f -> R.string.ptp_refused_access
+        0x2019 -> R.string.ptp_refused_busy
+        0x201e -> R.string.ptp_refused_occupied
+        0xa001 -> R.string.ptp_refused_menu
+        0xa002 -> R.string.ptp_refused_switch
+        else -> R.string.ptp_refused_unaccepted
+    }))

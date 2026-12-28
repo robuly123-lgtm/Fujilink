@@ -1,6 +1,7 @@
 package studio.fujilink
 
 import org.junit.Assert.*
+import org.junit.BeforeClass
 import org.junit.Test
 import studio.fujilink.core.*
 import studio.fujilink.preview.*
@@ -15,6 +16,10 @@ import java.time.Instant
 import java.time.ZoneOffset
 
 class TransferTest {
+    companion object {
+        @BeforeClass @JvmStatic fun localization() = TestText.install()
+    }
+
     private val photo = RemotePhoto("body", 3, 42, 1, "DSCF0001.RAF", 46_000_000, 1254, 0, 0x3000, 7728, 5152, 256)
 
     @Test fun photoPairsAndNonPhotos() {

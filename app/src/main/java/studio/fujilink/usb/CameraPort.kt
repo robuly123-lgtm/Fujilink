@@ -7,6 +7,7 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.hardware.usb.UsbRequest
+import studio.fujilink.R
 import studio.fujilink.core.*
 import java.io.Closeable
 import java.nio.ByteBuffer
@@ -40,7 +41,7 @@ internal class Consent(
     }
     fun verifyReopened(info: CameraInfo) {
         if ((mirror && info.mediaRecord != 1) || (cameraPriority && info.priority != 1))
-            throw ModeError("重连后未确认原先请求的机身设置，请停拍并核对写卡状态")
+            throw ModeError(tr(R.string.usb_reopen_settings_unconfirmed))
     }
 }
 
@@ -52,21 +53,21 @@ internal fun UsbDevice.ptp() = interfaces().firstOrNull {
 }
 internal fun UsbDevice.candidate() = vendorId == FUJI_VID || ptp() != null
 internal fun UsbDevice.safeName() = productName?.take(60)?.takeIf { it.isNotBlank() }
-    ?: if (vendorId == FUJI_VID) "FUJIFILM USB" else "USB 相机"
+    ?: if (vendorId == FUJI_VID) "FUJIFILM USB" else tr(R.string.usb_camera_generic)
 
 internal class AndroidWire(manager: UsbManager, device: UsbDevice) : Wire, BulkQueue, Closeable {
-    private val intf = device.ptp() ?: throw ModeError("未发现 USB PTP 接口，请在相机上选择「USB 读卡器」或「USB TETHER 自动拍摄」")
+    private val intf = device.ptp() ?: throw ModeError(tr(R.string.usb_no_ptp_interface))
     private fun endpoint(type: Int, direction: Int) =
         intf.endpoints().firstOrNull { it.type == type && it.direction == direction }
     private val input = endpoint(UsbConstants.USB_ENDPOINT_XFER_BULK, UsbConstants.USB_DIR_IN)
-        ?: throw LinkError("未找到 USB 批量输入端点")
+        ?: throw LinkError(tr(R.string.usb_no_bulk_in))
     private val output = endpoint(UsbConstants.USB_ENDPOINT_XFER_BULK, UsbConstants.USB_DIR_OUT)
-        ?: throw LinkError("未找到 USB 批量输出端点")
+        ?: throw LinkError(tr(R.string.usb_no_bulk_out))
     private val interrupt = endpoint(UsbConstants.USB_ENDPOINT_XFER_INT, UsbConstants.USB_DIR_IN)
     override val packet = input.maxPacketSize.also {
-        if (it !in 16..1024) throw LinkError("不支持的 USB 包大小")
+        if (it !in 16..1024) throw LinkError(tr(R.string.usb_packet_size_unsupported))
     }
-    private val connection: UsbDeviceConnection = manager.openDevice(device) ?: throw TransportLost("无法打开 USB 设备")
+    private val connection: UsbDeviceConnection = manager.openDevice(device) ?: throw TransportLost(tr(R.string.usb_open_failed))
     private val eventBuffer = ByteBuffer.allocateDirect(64)
     private var request: UsbRequest? = null
     private val completions = UsbCompletions<UsbRequest>()
@@ -76,13 +77,13 @@ internal class AndroidWire(manager: UsbManager, device: UsbDevice) : Wire, BulkQ
     init {
         if (!connection.claimInterface(intf, true)) {
             connection.close()
-            throw TransportLost("PTP 接口被占用，请退出系统导入器后重连")
+            throw TransportLost(tr(R.string.usb_interface_busy))
         }
     }
 
     override fun send(data: ByteArray) {
         if (connection.bulkTransfer(output, data, data.size, 4_000) != data.size) {
-            throw TransportLost("USB 批量写入命令超时")
+            throw TransportLost(tr(R.string.usb_bulk_write_timeout))
         }
     }
     override fun receive(data: ByteArray, length: Int): Int =
@@ -106,7 +107,7 @@ internal class AndroidWire(manager: UsbManager, device: UsbDevice) : Wire, BulkQ
             zeroPacket = n == 0
             total += n
         }
-        throw TransportLost("上次传输仍有残留，请保持连接，等待重新建立会话")
+        throw TransportLost(tr(R.string.usb_stale_not_drained))
     }
 
     override fun submit(slot: Int, buffer: ByteBuffer): Boolean {
@@ -123,8 +124,8 @@ internal class AndroidWire(manager: UsbManager, device: UsbDevice) : Wire, BulkQ
         val deadline = android.os.SystemClock.elapsedRealtime() + 7_000
         while (true) {
             val left = deadline - android.os.SystemClock.elapsedRealtime()
-            if (left <= 0) throw TransportLost("USB 预读超时")
-            val done = connection.requestWait(left) ?: throw TransportLost("USB 预读请求失效")
+            if (left <= 0) throw TransportLost(tr(R.string.usb_prefetch_timeout))
+            val done = connection.requestWait(left) ?: throw TransportLost(tr(R.string.usb_prefetch_invalid))
             completions.complete(done)?.let { return it }
         }
     }
@@ -132,17 +133,17 @@ internal class AndroidWire(manager: UsbManager, device: UsbDevice) : Wire, BulkQ
     fun event(waitMs: Long): CameraEvent? {
         val ep: UsbEndpoint = interrupt ?: return null
         val current = request ?: UsbRequest().also {
-            if (!it.initialize(connection, ep)) { it.close(); throw LinkError("USB 中断端点不可用") }
+            if (!it.initialize(connection, ep)) { it.close(); throw LinkError(tr(R.string.usb_interrupt_unavailable)) }
             request = it
         }
         if (completions.needsEvent) {
             eventBuffer.clear()
-            if (!current.queue(eventBuffer)) throw LinkError("无法排队 USB 事件")
+            if (!current.queue(eventBuffer)) throw LinkError(tr(R.string.usb_event_queue_failed))
             completions.queuedEvent(current)
         }
         if (!completions.eventReady) {
             val done = try { connection.requestWait(waitMs) } catch (_: TimeoutException) { return null }
-            if (done !== current) throw LinkError("USB 事件请求异常")
+            if (done !== current) throw LinkError(tr(R.string.usb_event_request_error))
             completions.complete(current)
         }
         completions.consumeEvent()
@@ -173,29 +174,29 @@ internal class AndroidWire(manager: UsbManager, device: UsbDevice) : Wire, BulkQ
     }
 }
 
-internal class NeedsTether : LinkError("相机可能已处于联机模式。请确认写卡风险或切换至 USB 读卡器")
+internal class NeedsTether : LinkError(tr(R.string.usb_needs_tether))
 
 internal fun validateMode(info: CameraInfo, mode: Mode) {
     if (info.usbMode == 6 || info.usbMode == 8)
-        throw ModeError("相机处于 RAW 转换或网络相机模式，请检查相机「连接模式」")
+        throw ModeError(tr(R.string.usb_raw_or_network_mode))
     if (mode == Mode.READER && info.looksTethered()) throw NeedsTether()
     if (mode == Mode.TETHER && info.isFuji && !info.looksTethered())
-        throw ModeError("未确认富士联机模式。请先在机身选择 USB TETHER 自动拍摄，再重新连接", Mode.READER)
+        throw ModeError(tr(R.string.usb_tether_not_confirmed), Mode.READER)
     if (mode == Mode.TETHER && !info.isFuji && 0x100e !in info.operations && 0x101c !in info.operations)
-        throw ModeError("此设备未报告联机拍摄能力，请尝试读卡导入", Mode.READER)
-    if (info.readableStores().isEmpty()) throw ModeError("没有可读取的照片存储区，请检查 SD 卡和 USB 模式")
+        throw ModeError(tr(R.string.usb_no_tether_capability), Mode.READER)
+    if (info.readableStores().isEmpty()) throw ModeError(tr(R.string.usb_no_readable_storage))
 }
 
 internal fun openCamera(
     manager: UsbManager, device: UsbDevice, options: Options, consent: Consent?,
     trace: (String) -> Unit, firstConnection: Boolean = true,
 ): CameraPort {
-    if (!manager.hasPermission(device)) throw LinkError("USB 访问权限已失效")
-    if (device.ptp() == null) throw ModeError("没有可用的 PTP/MTP 接口，检查相机 USB 连接模式")
+    if (!manager.hasPermission(device)) throw LinkError(tr(R.string.usb_permission_expired))
+    if (device.ptp() == null) throw ModeError(tr(R.string.usb_no_ptp_mtp_interface))
     if (options.mode == Mode.TETHER && consent == null) throw NeedsTether()
     val fuji = device.vendorId == FUJI_VID
     if (!fuji && consent != null && (consent.cameraPriority || consent.mirror))
-        throw ModeError("可选写卡和机身优先请求仅支持已经核实的 X-T5")
+        throw ModeError(tr(R.string.usb_optional_requests_only_xt5))
     // MtpDevice.open() sends OpenSession itself. Probe Fuji capabilities without opening
     // a session first, so a tether PID cannot silently slip through the reader workflow.
     if (options.mode == Mode.READER && fuji) {
@@ -204,7 +205,7 @@ internal fun openCamera(
                 PtpData(PtpPipe(bus, trace = trace).data(Op.DEVICE)).device()
             }
         }.getOrNull()
-        trace("无会话 GetDeviceInfo · ${if (probe == null) "不可用" else "已读取"}")
+        trace(tr(R.string.usb_probe_trace, tr(if (probe == null) R.string.usb_probe_unavailable else R.string.usb_probe_read)))
         if (probe?.likelyTether() == true ||
             (probe == null && device.productId == XT5_TETHER_PID)) throw NeedsTether()
     }
@@ -213,7 +214,7 @@ internal fun openCamera(
             return MtpPort.open(manager, device, options.mode, trace)
         } catch (e: Exception) {
             if (e is NeedsTether || e is ModeError || e is SecurityException) throw e
-            trace("Android MTP 不可用 · 尝试 USB PTP：${e.publicReason()}")
+            trace(tr(R.string.usb_trace_mtp_fallback, e.publicReason()))
         }
     }
     return DirectPort.open(manager, device, options.mode, consent, trace, firstConnection && !options.forcePtp)

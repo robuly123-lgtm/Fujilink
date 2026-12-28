@@ -1,7 +1,9 @@
 package studio.fujilink.usb
 
+import studio.fujilink.R
 import studio.fujilink.core.LinkError
 import studio.fujilink.core.TransportLost
+import studio.fujilink.core.tr
 
 /** Driven by the existing USB owner, never by the screen or by a second camera connection. */
 internal interface LiveSource {
@@ -36,7 +38,7 @@ internal class LiveMonitor(
             failed = true
             unresolved = true
             trace(e.detail)
-            publish(LiveFeed(issue = "机身未确认结束取景，请核对原图后安全重连", retryable = false))
+            publish(LiveFeed(issue = tr(R.string.live_stop_unconfirmed), retryable = false))
         }
     }
 
@@ -83,13 +85,12 @@ internal class LiveMonitor(
                 deadline = now + 2500
                 publish(LiveFeed(frame, now))
             } else if (now >= deadline) {
-                problem(if (previous == null) "机身未提供取景画面，请退出相机菜单或回放"
-                    else "取景画面未刷新，已停止显示旧画面")
+                problem(tr(if (previous == null) R.string.live_no_frame else R.string.live_stale_cleared))
             }
         } catch (e: TransportLost) {
             throw e
         } catch (e: LinkError) {
-            problem("实时取景不可用：${e.detail}")
+            problem(tr(R.string.live_unavailable_prefix, e.detail))
         }
         return running
     }

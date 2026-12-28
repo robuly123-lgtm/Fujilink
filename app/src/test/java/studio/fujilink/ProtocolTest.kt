@@ -1,6 +1,7 @@
 package studio.fujilink
 
 import org.junit.Assert.*
+import org.junit.BeforeClass
 import org.junit.Test
 import studio.fujilink.core.*
 import studio.fujilink.usb.*
@@ -10,6 +11,10 @@ import java.time.Instant
 import java.time.ZoneOffset
 
 class ProtocolTest {
+    companion object {
+        @BeforeClass @JvmStatic fun localization() = TestText.install()
+    }
+
     private class Packets : Wire {
         val sent = mutableListOf<ByteArray>()
         val received = ArrayDeque<ByteArray>()

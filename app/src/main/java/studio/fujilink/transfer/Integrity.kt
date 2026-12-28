@@ -1,5 +1,6 @@
 package studio.fujilink.transfer
 
+import studio.fujilink.R
 import studio.fujilink.core.*
 import java.io.InputStream
 import java.io.OutputStream
@@ -17,7 +18,7 @@ internal class VerifiedStream(
         private set
 
     fun accept(data: ByteArray, offset: Int, length: Int) {
-        if (length < 0 || length > expected - count) throw IntegrityError("收到的数据超过原文件大小")
+        if (length < 0 || length > expected - count) throw IntegrityError(tr(R.string.integrity_data_exceeds))
         hash.update(data, offset, length)
         output?.write(data, offset, length)
         count += length
@@ -25,7 +26,7 @@ internal class VerifiedStream(
     }
 
     fun complete(): Digest {
-        if (expected <= 0 || count != expected) throw IntegrityError("文件大小不一致，未发布照片")
+        if (expected <= 0 || count != expected) throw IntegrityError(tr(R.string.integrity_size_mismatch))
         return Digest(count, hash.digest().asHex())
     }
 
@@ -41,15 +42,15 @@ internal fun hashFile(input: InputStream, size: Long, block: ByteArray = ByteArr
     while (true) {
         val n = input.read(block)
         if (n < 0) break
-        if (n == 0) throw IntegrityError("无法继续读取落盘文件")
+        if (n == 0) throw IntegrityError(tr(R.string.integrity_local_read_failed))
         stream.accept(block, 0, n)
     }
     return stream.complete()
 }
 
 internal fun verify(stream: Digest, disk: Digest, source: Digest? = null) {
-    if (stream != disk) throw IntegrityError("落盘 SHA-256 或长度不一致")
-    if (source != null && stream != source) throw IntegrityError("源文件 SHA-256 或长度不一致")
+    if (stream != disk) throw IntegrityError(tr(R.string.integrity_disk_mismatch))
+    if (source != null && stream != source) throw IntegrityError(tr(R.string.integrity_source_mismatch))
 }
 
 /** Windowed clock: show a real rate only after bytes have actually crossed the wire. */

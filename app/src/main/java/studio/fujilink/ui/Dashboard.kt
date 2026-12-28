@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import studio.fujilink.MainViewModel
+import studio.fujilink.R
 import studio.fujilink.core.*
 import studio.fujilink.data.Photo
 import studio.fujilink.preview.Frame
@@ -53,22 +55,23 @@ import studio.fujilink.preview.PhotoDecoder
         Row(Modifier.fillMaxWidth().clip(ButtonShape).background(Panel).padding(4.dp)) {
             Mode.entries.forEach { mode ->
                 val on = mode == opts.mode
-                val fill by animateColorAsState(if (on) Color(0xff303333) else Color.Transparent, label = "工作模式")
+                val fill by animateColorAsState(if (on) Color(0xff303333) else Color.Transparent, label = "mode")
                 Row(Modifier.weight(1f).height(42.dp).clip(ButtonShape).background(fill)
                     .selectable(on, role = Role.Tab, onClick = { vm.mode(mode) }),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (mode == Mode.READER) Icons.Outlined.SdCard else Icons.Outlined.PhotoCamera,
                         null, Modifier.size(18.dp), tint = if (on) Green else Muted)
                     Spacer(Modifier.width(8.dp))
-                    Text(mode.title, color = if (on) White else Muted, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text(stringResource(mode.titleRes), color = if (on) White else Muted, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                 }
             }
         }
         if (link.connected) {
             CameraStatus(link, disconnect)
             PanelBox {
-                Empty(Icons.Outlined.PhotoCamera, if (link.phase == Phase.SCANNING) "正在读取目录" else link.message,
-                    if (opts.mode == Mode.TETHER) "用相机实体快门拍摄，先检查写卡状态" else "可在相机图库中选择照片")
+                Empty(Icons.Outlined.PhotoCamera,
+                    if (link.phase == Phase.SCANNING) stringResource(R.string.connection_reading_directory) else link.message,
+                    stringResource(if (opts.mode == Mode.TETHER) R.string.connection_tether_hint else R.string.connection_reader_hint))
                 if (link.phase == Phase.SCANNING) {
                     if (link.total > 0) LinearProgressIndicator({ link.scanned.toFloat() / link.total }, Modifier.fillMaxWidth())
                     else LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -80,27 +83,27 @@ import studio.fujilink.preview.PhotoDecoder
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(when {
                         link.busy -> link.message
-                        blocked -> "连接未完成"
-                        else -> "连接相机"
+                        blocked -> stringResource(R.string.connection_incomplete)
+                        else -> stringResource(R.string.connection_connect_camera)
                     }, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(7.dp))
-                    Text(if (link.phase == Phase.CLOSING) "请等待会话关闭后再关相机" else if (blocked) link.message else if (opts.mode == Mode.TETHER)
-                        "机身选择 USB TETHER 自动拍摄，连接前确认写卡风险"
-                    else "在 X-T5 上选择 USB 读卡器，用 USB-C 线连接手机",
+                    Text(if (link.phase == Phase.CLOSING) stringResource(R.string.connection_wait_closing)
+                        else if (blocked) link.message else stringResource(if (opts.mode == Mode.TETHER)
+                        R.string.connection_tether_instruction else R.string.connection_reader_instruction),
                         fontSize = 13.sp, color = if (blocked || opts.mode == Mode.TETHER) Amber else Muted,
                         textAlign = TextAlign.Center, lineHeight = 20.sp)
                     Spacer(Modifier.height(8.dp))
                     if (link.busy) {
                         LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if (link.phase != Phase.CLOSING) TextButton(vm::disconnect) { Text("取消连接") }
+                        if (link.phase != Phase.CLOSING) TextButton(vm::disconnect) { Text(stringResource(R.string.connection_cancel)) }
                     } else {
-                        Primary(if (blocked) "重新连接" else "检测相机", Icons.Outlined.Usb,
+                        Primary(stringResource(if (blocked) R.string.connection_reconnect else R.string.connection_detect), Icons.Outlined.Usb,
                             Modifier.fillMaxWidth(), click = vm::connect)
                     }
                     TextButton(guide, contentPadding = PaddingValues(horizontal = 14.dp)) {
                         Icon(Icons.AutoMirrored.Outlined.MenuBook, null, Modifier.size(16.dp), tint = Muted)
                         Spacer(Modifier.width(6.dp))
-                        Text("X-T5 连接指南", color = Muted, fontSize = 13.sp)
+                        Text(stringResource(R.string.xt5_connection_guide), color = Muted, fontSize = 13.sp)
                         Icon(Icons.Outlined.ChevronRight, null, Modifier.size(17.dp), tint = Muted)
                     }
                 }
@@ -116,22 +119,24 @@ import studio.fujilink.preview.PhotoDecoder
         PanelBox {
             Row(Modifier.fillMaxWidth().clickable(onClick = tasks).padding(horizontal = 20.dp, vertical = 17.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Metric("实时速度", rate(p?.bytesPerSecond), "MB/s", Modifier.weight(1f))
+                Metric(stringResource(R.string.metric_realtime_speed), rate(p?.bytesPerSecond), "MB/s", Modifier.weight(1f))
                 Box(Modifier.height(36.dp).width(1.dp).background(Divider))
-                Metric("今日已传输", today.toString(), "张", Modifier.weight(1f).padding(start = 24.dp))
-                Icon(Icons.Outlined.ChevronRight, "查看传输任务", tint = Dim, modifier = Modifier.size(19.dp))
+                Metric(stringResource(R.string.metric_transferred_today), today.toString(),
+                    stringResource(R.string.unit_photos), Modifier.weight(1f).padding(start = 24.dp))
+                Icon(Icons.Outlined.ChevronRight, stringResource(R.string.action_view_queue), tint = Dim, modifier = Modifier.size(19.dp))
             }
             if (p != null) {
                 val progress = p
                 Row(Modifier.padding(horizontal = 18.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(progress.name, Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(progress.stage.title, fontSize = 12.sp, color = Green)
+                    Text(stringResource(progress.stage.titleRes), fontSize = 12.sp, color = Green)
                 }
                 ProgressLine(progress, Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
             }
             HorizontalDivider(Modifier.padding(horizontal = 17.dp), color = Divider)
-            SwitchRow("自动传输", opts.auto && opts.rule != Selection.MANUAL, Icons.Outlined.Bolt,
-                if (paused) "队列已暂停，前往传输任务继续" else "${opts.rule.title}  ·  ${opts.filter.title}") { enabled ->
+            SwitchRow(stringResource(R.string.transfer_auto), opts.auto && opts.rule != Selection.MANUAL, Icons.Outlined.Bolt,
+                if (paused) stringResource(R.string.transfer_paused_open_queue)
+                else stringResource(R.string.transfer_mode_summary, stringResource(opts.rule.titleRes), stringResource(opts.filter.titleRes))) { enabled ->
                 vm.edit {
                     if (enabled && it.rule == Selection.MANUAL) it.copy(auto = true)
                         .withRule(if (it.mode == Mode.TETHER) Selection.NEW else Selection.UNSEEN)
@@ -150,26 +155,26 @@ import studio.fujilink.preview.PhotoDecoder
             Column(Modifier.weight(1f)) {
                 Text(camera.model, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 val status = buildList {
-                    camera.battery?.let { add("电量 $it%") }
+                    camera.battery?.let { add(stringResource(R.string.camera_battery, it)) }
                     camera.readableStores().filterNot { it.volatile }.forEachIndexed { i, s ->
-                        s.free?.let { add("存储 ${i+1} 剩余 ${if (it == 0L) "0 B" else bytes(it)}") }
+                        s.free?.let { add(stringResource(R.string.camera_storage_free, i + 1, if (it == 0L) "0 B" else bytes(it))) }
                     }
                     if (isEmpty()) add(camera.protocol)
                 }
                 Text(status.joinToString("  ·  "), color = Muted, fontSize = 12.sp)
             }
-            TextButton(disconnect) { Text("断开", color = Muted) }
+            TextButton(disconnect) { Text(stringResource(R.string.action_disconnect), color = Muted) }
         }
         if (link.sessionMode == Mode.TETHER) {
-            val status = when (camera.mediaRecord) {
-                1 -> "机身报告 RAW + JPEG 写卡，请先试拍验卡"
-                2 -> "机身报告仅 RAW 写卡，请检查双格式"
-                3 -> "机身报告仅 JPEG 写卡，RAW 可能丢失"
-                4 -> "机身报告未写卡，断开可能丢失原图"
-                else -> "无法确认机身写卡，请用非重要照片试拍"
-            }
-            Text(status + (camera.bufferFree?.let { " · 缓存余 $it" } ?: "") +
-                (if (camera.priority == 2) "\n当前为 USB 优先，实体快门可能不可用" else ""),
+            val status = stringResource(when (camera.mediaRecord) {
+                1 -> R.string.media_record_raw_jpeg
+                2 -> R.string.media_record_raw_only_dashboard
+                3 -> R.string.media_record_jpeg_only_dashboard
+                4 -> R.string.media_record_none_dashboard
+                else -> R.string.media_record_unknown_dashboard
+            })
+            Text(status + (camera.bufferFree?.let { stringResource(R.string.camera_buffer_remaining, it) } ?: "") +
+                (if (camera.priority == 2) stringResource(R.string.camera_priority_usb_dashboard) else ""),
                 color = Amber, fontSize = 12.sp, lineHeight = 17.sp,
                 modifier = Modifier.padding(start = 17.dp, end = 17.dp, bottom = 12.dp))
         }
@@ -201,7 +206,7 @@ import studio.fujilink.preview.PhotoDecoder
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.82f))))
             .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(photo.original, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Outlined.Fullscreen, "全屏预览", Modifier.size(22.dp))
+            Icon(Icons.Outlined.Fullscreen, stringResource(R.string.action_fullscreen_preview), Modifier.size(22.dp))
         }
     }
 }

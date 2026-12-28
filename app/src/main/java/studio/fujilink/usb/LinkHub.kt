@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import studio.fujilink.Fujilink
+import studio.fujilink.R
 import studio.fujilink.core.*
 import studio.fujilink.data.Photo
 import studio.fujilink.transfer.LinkService
@@ -47,7 +48,7 @@ internal open class SessionQueue(
         if (!hintsEnabled) return false
         return try { read() } catch (e: TransportLost) {
             hintsEnabled = false
-            throw TransportLost("读取缓存变化时通信中断，重连后仅监听事件并扫描目录", e)
+            throw TransportLost(tr(R.string.usb_hint_read_interrupted), e)
         }
     }
 
@@ -96,8 +97,8 @@ internal class LinkHub(private val app: Fujilink) {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     if (usb.deviceName == active?.usb?.deviceName || usb.deviceName == awaiting?.deviceName ||
                         usb.deviceName == state.value.usbName) {
-                        diagnostic.note("USB 已拔出 · 保留未完成队列")
-                        stop("相机已断开，队列已保留。请核对机身写卡状态和原图，写卡时勿取电池")
+                        diagnostic.note(tr(R.string.usb_diag_detached))
+                        stop(tr(R.string.usb_detached_keep_queue))
                     }
                     if (usb.deviceName == dismissed) dismissed = null
                 }
@@ -120,7 +121,7 @@ internal class LinkHub(private val app: Fujilink) {
     fun discover(explicit: Boolean = false) {
         val previous = active?.usb ?: awaiting
         if (previous != null && !attached(previous)) {
-            stop("相机已断开，请检查数据线和机身电源")
+            stop(tr(R.string.usb_detached_check_cable))
             dismissed = null
         }
         if (active != null || pendingAction != null || state.value.phase == Phase.CONFIRM) return
@@ -134,11 +135,10 @@ internal class LinkHub(private val app: Fujilink) {
         }
         if (d == null) {
             if (explicit) {
-                diagnostic.note("未枚举到 USB PTP 设备")
-                state.value = LinkState(message = if (app.packageManager.hasSystemFeature(
+                diagnostic.note(tr(R.string.usb_diag_no_ptp_device))
+                state.value = LinkState(message = tr(if (app.packageManager.hasSystemFeature(
                         android.content.pm.PackageManager.FEATURE_USB_HOST))
-                    "手机未检测到相机，请检查 OTG、数据线和机身电源"
-                else "手机未报告 USB Host 支持，请检查 OTG 功能和数据线")
+                    R.string.usb_no_camera_detected else R.string.usb_no_host_support))
             }
             return
         }
@@ -147,15 +147,14 @@ internal class LinkHub(private val app: Fujilink) {
         awaiting = d
         diagnostic.inspect(d, manager.hasPermission(d))
         if (d.vendorId == FUJI_VID && d.ptp() == null) {
-            val reason = if (d.interfaces().any { it.interfaceClass == android.hardware.usb.UsbConstants.USB_CLASS_VIDEO })
-                "检测到 USB 视频接口，监看请改选 USB TETHER 自动拍摄后重连"
-            else "未找到 PTP 接口。请在 X-T5 选择 USB TETHER 自动拍摄后重连"
+            val reason = tr(if (d.interfaces().any { it.interfaceClass == android.hardware.usb.UsbConstants.USB_CLASS_VIDEO })
+                R.string.usb_video_interface_detected else R.string.usb_no_ptp_for_xt5)
             denied(d, reason)
             return
         }
-        diagnostic.note("USB 接入 · ${d.vendorId.hex()}:${d.productId.hex()}")
+        diagnostic.note(tr(R.string.usb_diag_attached, d.vendorId.hex(), d.productId.hex()))
         if (manager.hasPermission(d)) return authorized(d)
-        state.value = LinkState(Phase.PERMISSION, d.deviceName, message = "等待 USB 授权")
+        state.value = LinkState(Phase.PERMISSION, d.deviceName, message = tr(R.string.usb_waiting_permission))
         val action = "${app.packageName}.USB_PERMISSION.${++nonce}"
         pendingAction = action
         val intent = Intent(app, GrantReceiver::class.java).setAction(action)
@@ -172,10 +171,10 @@ internal class LinkHub(private val app: Fujilink) {
         if (pendingAction == null || intent.action != pendingAction) return
         pendingAction = null
         val reported = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-        if (!attached(d)) return stop("相机已断开，请重新插入数据线")
+        if (!attached(d)) return stop(tr(R.string.usb_replug_cable))
         if (reported?.deviceName == d.deviceName && manager.hasPermission(d) &&
             intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) authorized(d)
-        else denied(d, "未获得 USB 授权，请重试并选择「允许」")
+        else denied(d, tr(R.string.usb_permission_denied_retry))
     }
 
     private fun denied(d: UsbDevice, reason: String) {
@@ -188,15 +187,15 @@ internal class LinkHub(private val app: Fujilink) {
         diagnostic.inspect(device, true)
         if (app.prefs.state.value.mode == Mode.TETHER ||
             (device.vendorId == FUJI_VID && device.productId == XT5_TETHER_PID)) {
-            state.value = LinkState(Phase.CONFIRM, device.deviceName, message = "请先确认联机写卡风险")
+            state.value = LinkState(Phase.CONFIRM, device.deviceName, message = tr(R.string.usb_confirm_write_risk))
         } else start(device, null)
     }
 
     fun confirm(consent: Consent) {
         val d = awaiting ?: return
         if (state.value.phase != Phase.CONFIRM) return
-        if (!attached(d)) return stop("相机已断开，请重新插入数据线")
-        if (!manager.hasPermission(d)) return denied(d, "USB 授权已失效，请重新授权")
+        if (!attached(d)) return stop(tr(R.string.usb_replug_cable))
+        if (!manager.hasPermission(d)) return denied(d, tr(R.string.usb_permission_expired_reauthorize))
         app.prefs.edit { it.copy(mode = Mode.TETHER) }
         start(d, consent)
     }
@@ -205,20 +204,20 @@ internal class LinkHub(private val app: Fujilink) {
         val mode = app.prefs.state.value.mode
         if (mode == Mode.TETHER && consent == null) return
         active = Connection(device, mode, consent)
-        state.value = LinkState(Phase.OPENING, device.deviceName, message = "建立 USB 会话", sessionMode = mode)
+        state.value = LinkState(Phase.OPENING, device.deviceName, message = tr(R.string.usb_opening_session), sessionMode = mode)
         try {
             ContextCompat.startForegroundService(app, serviceIntent)
         } catch (_: Exception) {
             active?.close()
             active = null
-            denied(device, "系统阻止了后台服务，请在应用前台重新连接")
+            denied(device, tr(R.string.usb_background_blocked))
         }
     }
 
     fun changeMode(mode: Mode) {
         if (app.prefs.state.value.mode == mode) return
         if (active != null || state.value.busy) {
-            notice.value = "请先断开连接，再切换模式"
+            notice.value = tr(R.string.usb_disconnect_before_switch)
             return
         }
         app.prefs.edit { it.copy(mode = mode) }
@@ -236,12 +235,12 @@ internal class LinkHub(private val app: Fujilink) {
             if (reason != null) connection.detachedReason = reason
             connection.close()
             live.value = LiveFeed()
-            state.update { it.copy(phase = Phase.CLOSING, message = reason ?: "正在关闭 USB 会话，请勿拔线") }
+            state.update { it.copy(phase = Phase.CLOSING, message = reason ?: tr(R.string.usb_closing_do_not_unplug)) }
             return
         }
         app.stopService(serviceIntent)
         clear()
-        state.value = LinkState(message = reason ?: "连接已停止")
+        state.value = LinkState(message = reason ?: tr(R.string.usb_connection_stopped))
     }
 
     fun ended(connection: Connection, cause: Throwable?) {
@@ -255,16 +254,15 @@ internal class LinkHub(private val app: Fujilink) {
             state.value = LinkState(message = detached)
             if (manager.deviceList.values.any { it.candidate() && it.deviceName != dismissed }) discover()
         } else if (requested && cause == null) {
-            diagnostic.note("USB 接口已释放")
-            state.value = LinkState(message = "会话已关闭。请核对原图，先关相机再拔线")
+            diagnostic.note(tr(R.string.usb_diag_released))
+            state.value = LinkState(message = tr(R.string.usb_session_closed_message))
         } else if (cause is NeedsTether && !requested) {
             awaiting = connection.usb
             state.value = LinkState(Phase.CONFIRM, connection.usb.deviceName, message = cause.detail)
         } else if (cause != null) {
             dismissed = connection.usb.deviceName
             val detail = cause.publicReason()
-            val message = if (cause is TransportLost && !detail.contains("请"))
-                "$detail。请检查数据线、OTG 和机身电源" else detail
+            val message = if (cause is TransportLost) tr(R.string.usb_extra_connect_advice, detail) else detail
             state.value = state.value.copy(phase = Phase.ERROR, message = message, reason = null,
                 suggestedMode = (cause as? ModeError)?.suggestion, transferIssue = null)
         } else state.value = LinkState()
@@ -280,7 +278,7 @@ internal class LinkHub(private val app: Fujilink) {
     }
 
     fun send(command: Command) {
-        if (active?.commands?.trySend(command)?.isSuccess != true) notice.value = "请先连接相机"
+        if (active?.commands?.trySend(command)?.isSuccess != true) notice.value = tr(R.string.usb_connect_camera_first)
     }
 
     suspend fun thumb(photo: RemotePhoto): ByteArray? {

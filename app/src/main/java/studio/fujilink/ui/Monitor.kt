@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -39,7 +40,9 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import studio.fujilink.MainViewModel
+import studio.fujilink.R
 import studio.fujilink.core.*
+import studio.fujilink.data.localizedSourceCheck
 import studio.fujilink.preview.Frame
 import studio.fujilink.preview.PhotoDecoder
 import studio.fujilink.usb.LiveFeed
@@ -129,7 +132,7 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
         input.issue != null -> input.issue
         link.reason != null -> link.reason
         picture != null && picture.at > 0 && live == null ->
-            if (SystemClock.elapsedRealtime() >= picture.at + 2500) "取景画面未刷新" else "手机无法解码机身取景画面"
+            stringResource(if (SystemClock.elapsedRealtime() >= picture.at + 2500) R.string.live_not_refreshed else R.string.live_decode_failed)
         else -> null
     }
     val retry = if (link.liveSupported && feed.retryable && feed.issue != null) vm::retryPreview else null
@@ -160,14 +163,18 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     }
     Box(Modifier.fillMaxSize().then(inset), contentAlignment = Alignment.Center) {
         when {
-            photo != null -> Box(Modifier.fillMaxSize().clickable { preview(photo.sha256) }
-                .semantics { if (frame != null) contentDescription = "拍后预览：${photo.original}" },
-                contentAlignment = Alignment.Center) {
-                frame?.let { FrameImage(it) } ?: Text("原图已保存 · 轻点查看详情", color = Muted)
+            photo != null -> {
+                val reviewDescription = stringResource(R.string.live_review_description, photo.original)
+                Box(Modifier.fillMaxSize().clickable { preview(photo.sha256) }
+                    .semantics { if (frame != null) contentDescription = reviewDescription },
+                    contentAlignment = Alignment.Center) {
+                    frame?.let { FrameImage(it) } ?: Text(stringResource(R.string.live_original_saved_tap), color = Muted)
+                }
             }
             showLive -> live?.let {
-                Image(it.asImageBitmap(), "X-T5 实时取景",
-                    Modifier.fillMaxSize().clickable(onClickLabel = if (controls) "隐藏操作" else "显示操作") {
+                Image(it.asImageBitmap(), stringResource(R.string.live_view_description),
+                    Modifier.fillMaxSize().clickable(onClickLabel = stringResource(
+                        if (controls) R.string.live_hide_controls else R.string.live_show_controls)) {
                         controls = !controls
                     }, contentScale = ContentScale.Fit)
             }
@@ -179,7 +186,7 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
         Row(Modifier.align(Alignment.TopStart).padding(10.dp).background(Color.Black.copy(.55f), ButtonShape)
             .padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(6.dp).background(Green, CircleShape))
-            Text("实时取景", Modifier.padding(start = 6.dp), fontSize = 12.sp, lineHeight = 16.sp)
+            Text(stringResource(R.string.live_view), Modifier.padding(start = 6.dp), fontSize = 12.sp, lineHeight = 16.sp)
         }
         val warning = camera != null && (camera.mediaRecord != 1 || camera.priority == 2 ||
             (camera.bufferFree ?: Int.MAX_VALUE) <= 2)
@@ -188,10 +195,11 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
                 .padding(horizontal = 12.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (warning && camera != null) CameraWarning(camera)
                 if (link.transferIssue != null) {
-                    TextButton(tasks) { Text("${link.transferIssue} · 查看任务", color = Amber, fontSize = 13.sp) }
+                    TextButton(tasks) { Text(stringResource(R.string.monitor_issue_tasks, link.transferIssue),
+                        color = Amber, fontSize = 13.sp) }
                 } else if (paused || manual) {
                     TextButton(if (paused) vm::pause else gallery) {
-                        Text(if (paused) "传输已暂停 · 继续" else "自动传输未开启 · 手动导入")
+                        Text(stringResource(if (paused) R.string.transfer_paused_resume else R.string.transfer_auto_off_manual))
                     }
                 }
             }
@@ -203,7 +211,7 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     Row(Modifier.align(Alignment.TopEnd).then(strip).height(56.dp).padding(end = if (split) 0.dp else 10.dp + endInset),
         horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
         camera?.battery?.let { Text("$it%", color = Muted, fontSize = 13.sp) }
-        IconButton(gallery) { Icon(Icons.Outlined.PhotoLibrary, "相机图库", tint = White) }
+        IconButton(gallery) { Icon(Icons.Outlined.PhotoLibrary, stringResource(R.string.tab_camera), tint = White) }
         menu()
     }
     val anchor = if (split) Modifier.align(Alignment.TopEnd).then(strip).padding(top = 56.dp)
@@ -212,14 +220,14 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
         Row(Modifier.clip(ButtonShape).clickable(onClick = disconnect).padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(7.dp).background(Green, CircleShape))
-            Text(when {
-                photo?.sourceIncomplete() == true -> "落盘已校验"
-                photo != null -> "原图已校验"
-                showLive -> "实时取景"
-                tether -> "联机拍摄"
-                else -> "读卡导入"
-            }, Modifier.padding(start = 7.dp), color = White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Icon(Icons.Outlined.ExpandMore, "断开连接", Modifier.size(18.dp), tint = Muted)
+            Text(stringResource(when {
+                photo?.sourceIncomplete() == true -> R.string.verified_disk_only
+                photo != null -> R.string.verified_original
+                showLive -> R.string.live_view
+                tether -> R.string.mode_tether
+                else -> R.string.mode_reader
+            }), Modifier.padding(start = 7.dp), color = White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Icon(Icons.Outlined.ExpandMore, stringResource(R.string.action_disconnect_connection), Modifier.size(18.dp), tint = Muted)
         }
     }
     val panel = if (split) strip.fillMaxHeight().padding(top = 108.dp)
@@ -230,19 +238,19 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
         if (photo != null) Text(photo.original, fontSize = 13.sp, color = White, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { preview(photo.sha256) })
         if (photo?.sourceIncomplete() == true)
-            Text(photo.sourceCheck, fontSize = 12.sp, color = Amber, textAlign = TextAlign.Center)
+            Text(localizedSourceCheck(photo.sourceCheck), fontSize = 12.sp, color = Amber, textAlign = TextAlign.Center)
         if (tether && camera != null) CameraWarning(camera)
         if (photo != null && issue != null) {
             if (retry != null) TextButton(retry) {
-                Text("$issue · 重试取景", color = Amber, fontSize = 12.sp, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.monitor_issue_retry_live, issue), color = Amber, fontSize = 12.sp, textAlign = TextAlign.Center)
             } else Text(issue, color = Amber, fontSize = 12.sp, textAlign = TextAlign.Center)
         }
-        if (photo != null && !tether) Text("读卡模式无实时取景，监看请改用 USB TETHER 自动拍摄",
+        if (photo != null && !tether) Text(stringResource(R.string.reader_no_live_banner),
             color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
         val p = progress
         if (link.transferIssue != null && p == null) {
             TextButton(tasks) {
-                Text("${link.transferIssue} · 查看任务", color = Amber, fontSize = 13.sp,
+                Text(stringResource(R.string.monitor_issue_tasks, link.transferIssue), color = Amber, fontSize = 13.sp,
                     lineHeight = 18.sp, textAlign = TextAlign.Center)
             }
         }
@@ -250,32 +258,33 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
             TextButton(tasks) {
                 val readings = listOfNotNull(p.ratio?.let { "${(it * 100).toInt()}%" },
                     p.bytesPerSecond?.let { "${rate(it)} MB/s" }).joinToString(" · ")
-                val caption = if (photo == null) readings.ifEmpty { "查看任务" }
-                    else listOf(p.name, p.stage.title, readings).filter { it.isNotBlank() }.joinToString("\n")
+                val caption = if (photo == null) readings.ifEmpty { stringResource(R.string.action_view_tasks) }
+                    else listOf(p.name, stringResource(p.stage.titleRes), readings).filter { it.isNotBlank() }.joinToString("\n")
                 Text(caption, color = White, fontSize = 13.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
             }
             ProgressLine(p)
         } else if (paused || manual) {
             TextButton(if (paused) vm::pause else gallery) {
-                Text(if (paused) "传输已暂停 · 继续" else "自动传输未开启 · 手动导入", textAlign = TextAlign.Center)
+                Text(stringResource(if (paused) R.string.transfer_paused_resume else R.string.transfer_auto_off_manual),
+                    textAlign = TextAlign.Center)
             }
         }
-        Text("停拍 → 等校验完成 → 点上方连接状态 → 断开\n等会话关闭再关相机、拔线。直接拔线可能使相机无法关机", color = Dim, fontSize = 11.sp,
+        Text(stringResource(R.string.monitor_disconnect_steps), color = Dim, fontSize = 11.sp,
             lineHeight = 16.sp, textAlign = TextAlign.Center)
     }
 }
 
 @Composable private fun CameraWarning(camera: CameraInfo) {
     val warning = when {
-        camera.bufferFree == 0 -> "相机缓存已满，请停止拍摄并核对原图"
-        camera.bufferFree != null && camera.bufferFree <= 2 -> "缓存仅余 ${camera.bufferFree}，请暂停拍摄"
-        camera.mediaRecord == 4 -> "机身报告未写卡，断开前请核对手机原图"
-        camera.mediaRecord == 3 -> "机身报告仅 JPEG 写卡，请核对 RAW"
-        camera.mediaRecord == 2 -> "机身报告仅 RAW 写卡，请核对 JPEG"
-        camera.mediaRecord == 1 -> "机身报告 RAW + JPEG 写卡，请先试拍验卡"
-        else -> "机身写卡状态未知，请先试拍验卡"
+        camera.bufferFree == 0 -> stringResource(R.string.monitor_buffer_full)
+        camera.bufferFree != null && camera.bufferFree <= 2 -> stringResource(R.string.monitor_buffer_low, camera.bufferFree)
+        camera.mediaRecord == 4 -> stringResource(R.string.monitor_media_none)
+        camera.mediaRecord == 3 -> stringResource(R.string.monitor_media_jpeg)
+        camera.mediaRecord == 2 -> stringResource(R.string.monitor_media_raw)
+        camera.mediaRecord == 1 -> stringResource(R.string.monitor_media_raw_jpeg)
+        else -> stringResource(R.string.monitor_media_unknown)
     }
-    Text(warning + if (camera.priority == 2) "\nUSB 优先，机身快门可能不可用" else "",
+    Text(warning + if (camera.priority == 2) stringResource(R.string.monitor_priority_usb) else "",
         color = Amber, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
 }
 
@@ -287,48 +296,49 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     val problem = link.phase == Phase.ERROR || issue != null
     val reading = link.sessionMode == Mode.READER
     val title = when (link.phase) {
-        Phase.IDLE -> "未连接"
-        Phase.PERMISSION -> "等待 USB 授权"
-        Phase.CONFIRM -> "等待联机确认"
-        Phase.OPENING -> "正在连接相机"
-        Phase.CLOSING -> "正在断开"
+        Phase.IDLE -> stringResource(R.string.status_disconnected)
+        Phase.PERMISSION -> stringResource(R.string.status_permission_title)
+        Phase.CONFIRM -> stringResource(R.string.status_confirm_title)
+        Phase.OPENING -> stringResource(R.string.status_opening_title)
+        Phase.CLOSING -> stringResource(R.string.status_closing_title)
         Phase.RECONNECTING -> link.message
-        Phase.SCANNING -> "正在读取相机目录"
-        Phase.ERROR -> "连接异常"
+        Phase.SCANNING -> stringResource(R.string.status_scanning_title)
+        Phase.ERROR -> stringResource(R.string.status_error_title)
         Phase.READY -> when {
-            progress != null -> progress.stage.title
-            reading -> "已连接 · 读卡模式"
-            issue != null -> if (link.liveSupported) "取景中断" else "实时取景不可用"
-            link.liveSupported -> "正在获取取景画面"
-            else -> "等待机身快门"
+            progress != null -> stringResource(progress.stage.titleRes)
+            reading -> stringResource(R.string.status_reader_connected)
+            issue != null -> stringResource(if (link.liveSupported) R.string.status_live_interrupted else R.string.status_live_unavailable)
+            link.liveSupported -> stringResource(R.string.status_obtaining_live)
+            else -> stringResource(R.string.status_waiting_shutter)
         }
     }
     val detail = when (link.phase) {
-        Phase.IDLE -> link.message.ifBlank { "请用 USB-C 数据线连接 X-T5 并开机" }
-        Phase.PERMISSION -> "请在系统提示中允许 Fujilink 访问相机"
-        Phase.CONFIRM -> "请检查机身是否已选择 USB TETHER 自动拍摄"
-        Phase.OPENING -> "正在建立 USB 会话"
-        Phase.CLOSING -> if (progress == null) link.message else "${progress.stage.title} · 正在处理当前文件，请勿拔线"
-        Phase.RECONNECTING -> link.reason ?: "USB 通信中断，请检查数据线与相机电源"
-        Phase.SCANNING -> if (link.total > 0) "${link.scanned} / ${link.total}" else "请稍候，暂时不要拍摄"
-        Phase.ERROR -> link.message.ifBlank { "请检查 USB 通信设置、OTG 和数据线" }
+        Phase.IDLE -> link.message.ifBlank { stringResource(R.string.status_idle_detail) }
+        Phase.PERMISSION -> stringResource(R.string.status_permission_detail)
+        Phase.CONFIRM -> stringResource(R.string.status_confirm_detail)
+        Phase.OPENING -> stringResource(R.string.status_opening_detail)
+        Phase.CLOSING -> if (progress == null) link.message else stringResource(R.string.status_closing_processing,
+            stringResource(progress.stage.titleRes))
+        Phase.RECONNECTING -> link.reason ?: stringResource(R.string.status_reconnect_detail)
+        Phase.SCANNING -> if (link.total > 0) "${link.scanned} / ${link.total}" else stringResource(R.string.status_scanning_wait)
+        Phase.ERROR -> link.message.ifBlank { stringResource(R.string.status_error_detail) }
         Phase.READY -> when {
             progress != null -> progress.name
-            reading -> "读卡模式没有实时取景。\n监看请安全断开，机身改选 USB TETHER 自动拍摄。"
-            issue != null -> "$issue\n" + when {
-                paused -> "照片传输已暂停"
-                !opts.auto || opts.rule == Selection.MANUAL -> "可在相机图库手动导入"
-                else -> "仍可接收拍后原图"
-            }
-            link.liveSupported -> "请退出相机菜单或回放"
-            paused -> "照片传输已暂停"
-            !opts.auto || opts.rule == Selection.MANUAL -> "实时取景未启用，照片需手动导入"
-            !opts.autoPreview -> "实时取景未启用，拍后可在本地相册查看"
-            else -> "未启用实时取景，照片校验完成后会自动显示"
+            reading -> stringResource(R.string.status_reader_no_live_detail)
+            issue != null -> "$issue\n" + stringResource(when {
+                paused -> R.string.status_photos_paused
+                !opts.auto || opts.rule == Selection.MANUAL -> R.string.status_manual_import
+                else -> R.string.status_can_receive_originals
+            })
+            link.liveSupported -> stringResource(R.string.status_leave_camera_menu)
+            paused -> stringResource(R.string.status_photos_paused)
+            !opts.auto || opts.rule == Selection.MANUAL -> stringResource(R.string.status_no_live_manual_import)
+            !opts.autoPreview -> stringResource(R.string.status_no_live_auto_preview_off)
+            else -> stringResource(R.string.status_no_live_auto_preview)
         }
     }
     val idle = link.phase == Phase.IDLE && link.message.isBlank()
-    val detect = if (idle) Modifier.clickable(onClickLabel = "重新检测", onClick = connect) else Modifier
+    val detect = if (idle) Modifier.clickable(onClickLabel = stringResource(R.string.action_redetect), onClick = connect) else Modifier
     Column(Modifier.widthIn(max = 510.dp).fillMaxWidth().verticalScroll(rememberScrollState()).then(detect)
         .padding(horizontal = 20.dp, vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -358,15 +368,22 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
             link.phase == Phase.IDLE || link.phase == Phase.ERROR -> Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 TextButton(connect) {
                     Icon(Icons.Outlined.Refresh, null, Modifier.size(18.dp))
-                    Text(if (problem) "重新连接" else "重新检测", Modifier.padding(start = 6.dp))
+                    Text(stringResource(if (problem) R.string.connection_reconnect else R.string.action_redetect),
+                        Modifier.padding(start = 6.dp))
                 }
                 link.suggestedMode?.let { mode ->
-                    TextButton({ switchMode(mode) }) { Text("切换到${mode.title}") }
+                    TextButton({ switchMode(mode) }) {
+                        Text(stringResource(R.string.action_switch_mode, stringResource(mode.titleRes)))
+                    }
                 }
             }
-            link.busy && !link.connected && link.phase != Phase.CLOSING -> TextButton(cancel) { Text("取消连接") }
-            issue != null && retryLive != null -> TextButton(retryLive) { Text("重试取景") }
-            reading && link.connected && progress == null -> TextButton(gallery) { Text("查看相机图库") }
+            link.busy && !link.connected && link.phase != Phase.CLOSING -> TextButton(cancel) {
+                Text(stringResource(R.string.connection_cancel))
+            }
+            issue != null && retryLive != null -> TextButton(retryLive) { Text(stringResource(R.string.action_retry_live)) }
+            reading && link.connected && progress == null -> TextButton(gallery) {
+                Text(stringResource(R.string.action_view_camera_gallery))
+            }
         }
     }
 }

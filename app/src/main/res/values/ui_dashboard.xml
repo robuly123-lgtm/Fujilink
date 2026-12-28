@@ -1,0 +1,30 @@
+<resources>
+    <string name="connection_reading_directory">正在读取目录</string>
+    <string name="connection_tether_hint">用相机实体快门拍摄，先检查写卡状态</string>
+    <string name="connection_reader_hint">可在相机图库中选择照片</string>
+    <string name="connection_incomplete">连接未完成</string>
+    <string name="connection_connect_camera">连接相机</string>
+    <string name="connection_wait_closing">请等待会话关闭后再关相机</string>
+    <string name="connection_tether_instruction">机身选择 USB TETHER 自动拍摄，连接前确认写卡风险</string>
+    <string name="connection_reader_instruction">在 X-T5 上选择 USB 读卡器，用 USB-C 线连接手机</string>
+    <string name="connection_cancel">取消连接</string>
+    <string name="connection_reconnect">重新连接</string>
+    <string name="connection_detect">检测相机</string>
+    <string name="metric_realtime_speed">实时速度</string>
+    <string name="metric_transferred_today">今日已传输</string>
+    <string name="unit_photos">张</string>
+    <string name="action_view_queue">查看传输任务</string>
+    <string name="transfer_auto">自动传输</string>
+    <string name="transfer_paused_open_queue">队列已暂停，前往传输任务继续</string>
+    <string name="transfer_mode_summary">%1$s  ·  %2$s</string>
+    <string name="camera_battery">电量 %1$d%%</string>
+    <string name="camera_storage_free">存储 %1$d 剩余 %2$s</string>
+    <string name="media_record_raw_jpeg">机身报告 RAW + JPEG 写卡，请先试拍验卡</string>
+    <string name="media_record_raw_only_dashboard">机身报告仅 RAW 写卡，请检查双格式</string>
+    <string name="media_record_jpeg_only_dashboard">机身报告仅 JPEG 写卡，RAW 可能丢失</string>
+    <string name="media_record_none_dashboard">机身报告未写卡，断开可能丢失原图</string>
+    <string name="media_record_unknown_dashboard">无法确认机身写卡，请用非重要照片试拍</string>
+    <string name="camera_buffer_remaining"> · 缓存余 %1$d</string>
+    <string name="camera_priority_usb_dashboard">\n当前为 USB 优先，实体快门可能不可用</string>
+    <string name="action_fullscreen_preview">全屏预览</string>
+</resources>

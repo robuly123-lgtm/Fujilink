@@ -1,0 +1,23 @@
+<resources>
+    <string name="mode_reader">Card import</string>
+    <string name="mode_tether">Tethered capture</string>
+    <string name="selection_new">New captures only</string>
+    <string name="selection_unseen">All not yet imported</string>
+    <string name="selection_manual">Manual selection</string>
+    <string name="filter_all">All originals</string>
+    <string name="filter_jpeg">JPEG only</string>
+    <string name="filter_raf">RAF only</string>
+    <string name="filter_pair">JPEG + RAF</string>
+    <string name="filter_heif">HEIF only</string>
+    <string name="stage_preparing">Waiting for camera write</string>
+    <string name="stage_copying">Transferring</string>
+    <string name="stage_disk">Verifying saved file</string>
+    <string name="stage_source">Verifying camera reread</string>
+    <string name="stage_publishing">Saving to gallery</string>
+    <string name="stage_retry">Preparing retry</string>
+    <string name="error_no_space">Not enough phone storage. Free some space and try again.</string>
+    <string name="error_access_denied">Access denied. Check USB permission or local gallery access.</string>
+    <string name="error_local_missing">Cannot read local file. It may have been moved or deleted.</string>
+    <string name="error_io">Read or write failed. Check the cable and available phone storage.</string>
+    <string name="error_unexpected">Operation did not complete (%1$s). Check diagnostics.</string>
+</resources>

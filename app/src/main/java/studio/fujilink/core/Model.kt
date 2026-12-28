@@ -1,5 +1,7 @@
 package studio.fujilink.core
 
+import androidx.annotation.StringRes
+import studio.fujilink.R
 import java.io.IOException
 import java.security.MessageDigest
 import java.time.Instant
@@ -8,16 +10,17 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-enum class Mode(val title: String) { READER("读卡导入"), TETHER("联机拍摄") }
+enum class Mode(@StringRes val titleRes: Int) { READER(R.string.mode_reader), TETHER(R.string.mode_tether) }
 
-enum class Selection(val title: String) {
-    NEW("仅连接后新拍"), UNSEEN("全部未导入"), MANUAL("手动选择")
+enum class Selection(@StringRes val titleRes: Int) {
+    NEW(R.string.selection_new), UNSEEN(R.string.selection_unseen), MANUAL(R.string.selection_manual)
 }
 
-enum class MediaKind(val label: String) { JPEG("JPEG"), RAF("RAF"), HEIF("HEIF"), OTHER("其他原图") }
+enum class MediaKind { JPEG, RAF, HEIF, OTHER }
 
-enum class Filter(val title: String) {
-    ALL("全部原图"), JPEG("仅 JPEG"), RAF("仅 RAF"), PAIR("JPEG + RAF"), HEIF("仅 HEIF");
+enum class Filter(@StringRes val titleRes: Int) {
+    ALL(R.string.filter_all), JPEG(R.string.filter_jpeg), RAF(R.string.filter_raf),
+    PAIR(R.string.filter_pair), HEIF(R.string.filter_heif);
 
     fun accepts(kind: MediaKind): Boolean = when (this) {
         ALL -> true
@@ -175,9 +178,9 @@ data class LinkState(
         phase == Phase.SCANNING || phase == Phase.CLOSING
 }
 
-enum class TransferStage(val title: String) {
-    PREPARING("等待相机写入"), COPYING("传输中"), DISK("落盘校验"), SOURCE("源文件复读校验"),
-    PUBLISHING("保存到相册"), RETRY("准备重试")
+enum class TransferStage(@StringRes val titleRes: Int) {
+    PREPARING(R.string.stage_preparing), COPYING(R.string.stage_copying), DISK(R.string.stage_disk),
+    SOURCE(R.string.stage_source), PUBLISHING(R.string.stage_publishing), RETRY(R.string.stage_retry)
 }
 
 data class Progress(
@@ -194,13 +197,13 @@ data class Progress(
 open class LinkError(val detail: String, cause: Throwable? = null) : IOException(detail, cause)
 class TransportLost(detail: String, cause: Throwable? = null) : LinkError(detail, cause)
 class ModeError(detail: String, val suggestion: Mode? = null) : LinkError(detail)
-class NoSpace : LinkError("手机剩余空间不足，请释放空间后继续")
+class NoSpace : LinkError(tr(R.string.error_no_space))
 class IntegrityError(detail: String) : LinkError(detail)
 
 fun Throwable.publicReason(): String = when (this) {
     is LinkError -> detail
-    is SecurityException -> "访问被拒绝，请检查 USB 授权或本地相册"
-    is java.io.FileNotFoundException -> "无法读取本地文件，可能已移动或删除"
-    is IOException -> if (message?.contains("ENOSPC") == true) NoSpace().detail else "读取或写入失败，请检查数据线和手机空间"
-    else -> "操作未完成（${javaClass.simpleName}），请查看诊断"
+    is SecurityException -> tr(R.string.error_access_denied)
+    is java.io.FileNotFoundException -> tr(R.string.error_local_missing)
+    is IOException -> if (message?.contains("ENOSPC") == true) NoSpace().detail else tr(R.string.error_io)
+    else -> tr(R.string.error_unexpected, javaClass.simpleName)
 }

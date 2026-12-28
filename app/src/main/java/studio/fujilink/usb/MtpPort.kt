@@ -7,6 +7,7 @@ import android.os.CancellationSignal
 import android.os.OperationCanceledException
 import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.*
+import studio.fujilink.R
 import studio.fujilink.core.*
 import java.io.IOException
 
@@ -25,9 +26,9 @@ internal class MtpPort private constructor(
     companion object {
         fun open(manager: UsbManager, device: UsbDevice, mode: Mode, trace: (String) -> Unit): MtpPort {
             val port = MtpPort(MtpDevice(device), device, trace)
-            val connection = manager.openDevice(device) ?: throw TransportLost("无法取得 USB 连接")
+            val connection = manager.openDevice(device) ?: throw TransportLost(tr(R.string.usb_mtp_connection_failed))
             try {
-                if (!port.mtp.open(connection)) throw TransportLost("Android MtpDevice 打开失败")
+                if (!port.mtp.open(connection)) throw TransportLost(tr(R.string.usb_mtp_open_failed))
                 port.initialize(mode)
                 return port
             } catch (e: Exception) {
@@ -39,21 +40,21 @@ internal class MtpPort private constructor(
     }
 
     private fun initialize(mode: Mode) {
-        val d = mtp.deviceInfo ?: throw TransportLost("读取 MTP 设备信息失败")
+        val d = mtp.deviceInfo ?: throw TransportLost(tr(R.string.usb_mtp_device_info_failed))
         info = CameraInfo(
             fingerprint(d.manufacturer.orEmpty(), d.model.orEmpty(), d.serialNumber.orEmpty(), device.vendorId),
             d.model?.takeIf { it.isNotBlank() } ?: device.safeName(), d.version.orEmpty(), "Android MTP / PTP",
             d.operationsSupported?.toSet().orEmpty(), d.eventsSupported?.toSet().orEmpty(),
             emptyList(), isFuji = fuji,
         )
-        trace("MtpDevice.open · ${info.operations.size} 项操作 / ${info.events.size} 类事件")
+        trace(tr(R.string.usb_trace_mtp_open, info.operations.size, info.events.size))
         refresh()
         validateMode(info, mode)
     }
 
     override fun refresh(): CameraInfo {
-        val ids = mtp.storageIds ?: throw TransportLost("无法读取 MTP 存储列表")
-        if (ids.size > 128) throw LinkError("存储区数量异常")
+        val ids = mtp.storageIds ?: throw TransportLost(tr(R.string.usb_mtp_storage_list_failed))
+        if (ids.size > 128) throw LinkError(tr(R.string.usb_store_count_invalid))
         val stores = ids.distinct().filter { (it and 0xffff) != 0 }.map { id ->
             val s = mtp.getStorageInfo(id)
             val name = s?.description.orEmpty()
@@ -73,7 +74,7 @@ internal class MtpPort private constructor(
             val all = mtp.getObjectHandles(store.id, 0, 0)
             if (all != null) ids.addAll(all.asList()) else {
                 val fallback = mtp.getObjectHandles(-1, 0, 0)
-                    ?: throw TransportLost("无法列出存储对象，请尝试「兼容 PTP」")
+                    ?: throw TransportLost(tr(R.string.usb_mtp_list_objects_failed))
                 ids.addAll(fallback.asList())
                 break
             }
@@ -99,7 +100,7 @@ internal class MtpPort private constructor(
     }
 
     override suspend fun stream(photo: RemotePhoto, sink: Sink) {
-        if (!photo.isReady()) throw LinkError("照片尚未写入完成")
+        if (!photo.isReady()) throw LinkError(tr(R.string.usb_photo_not_written))
         if (allowPartial && Op.PARTIAL in info.operations && photo.bytes <= 0xffff_ffffL) {
             val block = partialBuffer
             var offset = 0L
@@ -111,8 +112,8 @@ internal class MtpPort private constructor(
                 catch (_: IOException) { -1L }
                 if (received !in 1..wanted) {
                     allowPartial = false
-                    trace("分段读取不兼容 · 切换整文件管道")
-                    if (offset != 0L) throw IntegrityError("分段读取中断，将从头读取")
+                    trace(tr(R.string.usb_trace_partial_incompatible))
+                    if (offset != 0L) throw IntegrityError(tr(R.string.usb_partial_interrupted))
                     break
                 }
                 sink(block, 0, received.toInt())
@@ -130,7 +131,7 @@ internal class MtpPort private constructor(
      */
     @OptIn(DelicateCoroutinesApi::class)
     private suspend fun pipeObject(handle: Int, sink: Sink) = coroutineScope {
-        trace("MTP GetObject 0x1009 · 流式管道")
+        trace(tr(R.string.usb_trace_mtp_pipe))
         val (read, write) = ParcelFileDescriptor.createPipe()
         val producer = async(Dispatchers.IO, start = CoroutineStart.ATOMIC) {
             write.use { mtp.importFile(handle, it) }
@@ -148,7 +149,7 @@ internal class MtpPort private constructor(
         }
         val ok = producer.await()
         failure?.let { throw it }
-        if (!ok) throw LinkError("MTP 原图读取中断")
+        if (!ok) throw LinkError(tr(R.string.usb_mtp_original_interrupted))
     }
 
     // Keep native event requests strictly outside bulk transfers. Some Android USB
@@ -166,7 +167,7 @@ internal class MtpPort private constructor(
             null
         } catch (_: IOException) {
             if (!signal.isCanceled) {
-                trace("MTP 事件不可用 · 继续扫描对象")
+                trace(tr(R.string.usb_trace_mtp_events_unavailable))
                 eventsEnabled = false
             }
             null

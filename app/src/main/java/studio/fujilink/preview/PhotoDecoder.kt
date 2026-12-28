@@ -12,8 +12,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import studio.fujilink.R
 import studio.fujilink.core.*
 import studio.fujilink.data.Photo
+import studio.fujilink.data.localizedSourceCheck
 import java.io.*
 import java.util.Locale
 import kotlin.math.*
@@ -38,11 +40,11 @@ internal fun <T> ContentResolver.withPreview(uri: Uri, name: String, block: (Inp
         if (extension(name) != "RAF") return@use block(stream)
         val header = ByteArray(96)
         DataInputStream(stream).readFully(header)
-        val jpeg = rafPreview(header, stream.channel.size()) ?: throw IOException("RAF 预览头不可读")
+        val jpeg = rafPreview(header, stream.channel.size()) ?: throw IOException(tr(R.string.raf_preview_header_unreadable))
         stream.channel.position(jpeg.start)
         val first = stream.read()
         val second = stream.read()
-        if (first != 0xff || second != 0xd8) throw IOException("RAF 无内嵌 JPEG")
+        if (first != 0xff || second != 0xd8) throw IOException(tr(R.string.raf_no_embedded_jpeg))
         stream.channel.position(jpeg.start)
         block(Segment(stream, jpeg.length))
     }
@@ -76,7 +78,7 @@ internal object PhotoDecoder {
     }
     private val permits = Semaphore(2)
     private fun options(w: Int, h: Int, pixels: Long): BitmapFactory.Options {
-        if (w !in 1..100_000 || h !in 1..100_000) throw IOException("预览尺寸无效")
+        if (w !in 1..100_000 || h !in 1..100_000) throw IOException(tr(R.string.preview_invalid_dimensions))
         var sample = 1
         while (w.toLong() * h / sample / sample > pixels) sample *= 2
         return BitmapFactory.Options().apply {
@@ -176,30 +178,31 @@ internal fun metadata(frame: Frame?, photo: Photo): List<Pair<String, String>> {
         if (it < 0.4) "1/${(1 / it).roundToInt()} s" else "${metric(it)} s"
     }
     val wb = notes.balance ?: when (attr(ExifInterface.TAG_WHITE_BALANCE)) {
-        "0" -> "自动"
-        "1" -> "手动"
+        "0" -> tr(R.string.preview_wb_auto)
+        "1" -> tr(R.string.preview_wb_manual)
         else -> null
     }
     val dimensions = if (frame == null) null else "${frame.width} × ${frame.height}"
+    val embeddedLabel = tr(R.string.meta_embedded_preview_size)
     return listOf(
-        "相机" to attr(ExifInterface.TAG_MODEL),
-        "镜头" to attr(ExifInterface.TAG_LENS_MODEL),
-        "快门" to speed,
-        "光圈" to number(ExifInterface.TAG_F_NUMBER)?.let { "ƒ/${metric(it)}" },
+        tr(R.string.meta_camera) to attr(ExifInterface.TAG_MODEL),
+        tr(R.string.meta_lens) to attr(ExifInterface.TAG_LENS_MODEL),
+        tr(R.string.meta_shutter) to speed,
+        tr(R.string.meta_aperture) to number(ExifInterface.TAG_F_NUMBER)?.let { "ƒ/${metric(it)}" },
         "ISO" to attr(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY),
-        "焦距" to number(ExifInterface.TAG_FOCAL_LENGTH)?.let { "${metric(it)} mm" },
-        "曝光补偿" to number(ExifInterface.TAG_EXPOSURE_BIAS_VALUE)?.let { "${metric(it)} EV" },
-        "白平衡" to wb,
-        "胶片模拟" to notes.film,
-        "拍摄时间" to (attr(ExifInterface.TAG_DATETIME_ORIGINAL) ?: displayDate(photo.takenAt)),
-        "分辨率" to (if (extension(photo.original) == "RAF") frame?.rawSize?.let { "${it.first} × ${it.second}" }
+        tr(R.string.meta_focal_length) to number(ExifInterface.TAG_FOCAL_LENGTH)?.let { "${metric(it)} mm" },
+        tr(R.string.meta_exposure_compensation) to number(ExifInterface.TAG_EXPOSURE_BIAS_VALUE)?.let { "${metric(it)} EV" },
+        tr(R.string.meta_white_balance) to wb,
+        tr(R.string.meta_film_simulation) to notes.film,
+        tr(R.string.meta_captured) to (attr(ExifInterface.TAG_DATETIME_ORIGINAL) ?: displayDate(photo.takenAt)),
+        tr(R.string.meta_resolution) to (if (extension(photo.original) == "RAF") frame?.rawSize?.let { "${it.first} × ${it.second}" }
             else dimensions),
-        "内嵌预览尺寸" to dimensions,
-        "文件大小" to "%,d B".format(Locale.US, photo.bytes),
-        "保存位置" to (photo.directory + photo.displayName),
-        "校验" to "传输与落盘一致 · ${photo.sourceCheck}",
+        embeddedLabel to dimensions,
+        tr(R.string.meta_file_size) to "%,d B".format(Locale.US, photo.bytes),
+        tr(R.string.meta_save_location) to (photo.directory + photo.displayName),
+        tr(R.string.meta_verification) to tr(R.string.photo_check_matches, localizedSourceCheck(photo.sourceCheck)),
         "SHA-256" to photo.sha256,
-    ).filterNot { it.first == "内嵌预览尺寸" && extension(photo.original) != "RAF" }
+    ).filterNot { it.first == embeddedLabel && extension(photo.original) != "RAF" }
         .map { it.first to (it.second ?: "—") }
 }
 

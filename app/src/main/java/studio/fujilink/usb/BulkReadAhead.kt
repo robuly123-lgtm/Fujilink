@@ -1,6 +1,8 @@
 package studio.fujilink.usb
 
+import studio.fujilink.R
 import studio.fujilink.core.TransportLost
+import studio.fujilink.core.tr
 import java.nio.ByteBuffer
 
 internal const val BULK_BYTES = 16 * 1024
@@ -37,7 +39,7 @@ internal class UsbCompletions<T : Any> {
             return null
         }
         val slot = bulk.indexOfFirst { it === request }
-        if (slot < 0) throw TransportLost("USB 预读返回未知请求")
+        if (slot < 0) throw TransportLost(tr(R.string.usb_prefetch_unknown_request))
         bulk[slot] = null
         return slot
     }
@@ -89,10 +91,10 @@ internal class BulkReadAhead(private val queue: BulkQueue) {
                     pending++
                 }
                 if (pending == 0) return
-                if (queue.awaitSlot() != head) throw TransportLost("USB 预读完成顺序异常")
+                if (queue.awaitSlot() != head) throw TransportLost(tr(R.string.usb_prefetch_out_of_order))
                 val completed = buffers[head]
                 val count = completed.position()
-                if (count !in 1..BULK_BYTES) throw TransportLost("USB 预读长度异常")
+                if (count !in 1..BULK_BYTES) throw TransportLost(tr(R.string.usb_prefetch_bad_length))
                 remaining -= count
                 completed.flip()
                 consume(completed)
@@ -103,7 +105,7 @@ internal class BulkReadAhead(private val queue: BulkQueue) {
             // Uncertain in-flight state: never guess an offset or replay on this pipe.
             enabled = false
             if (e is TransportLost) throw e
-            throw TransportLost("USB 预读中断，重连后使用同步读取", e)
+            throw TransportLost(tr(R.string.usb_prefetch_interrupted), e)
         }
     }
 }

@@ -4,7 +4,9 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import studio.fujilink.R
 import studio.fujilink.core.IntegrityError
+import studio.fujilink.core.tr
 import studio.fujilink.usb.BufferSink
 import studio.fujilink.usb.Sink
 import java.nio.ByteBuffer
@@ -67,14 +69,14 @@ internal class TransferWindow {
             val input = object : BufferSink {
                 override fun invoke(data: ByteArray, offset: Int, count: Int) {
                     if (offset < 0 || count < 0 || offset > data.size - count)
-                        throw IntegrityError("传输分块长度异常")
+                        throw IntegrityError(tr(R.string.transfer_chunk_invalid))
                     append(data, null, offset, count)
                 }
                 override fun putBuffer(source: ByteBuffer) {
                     append(null, source, 0, source.remaining())
                 }
                 private fun append(data: ByteArray?, direct: ByteBuffer?, offset: Int, count: Int) {
-                    if (count > remaining) throw IntegrityError("传输分块长度异常")
+                    if (count > remaining) throw IntegrityError(tr(R.string.transfer_chunk_invalid))
                     var start = offset
                     val end = start + count
                     while (start < end) {
@@ -100,7 +102,7 @@ internal class TransferWindow {
                 withContext(NonCancellable) { worker.join() }
             }
             failure.get()?.let { throw it }
-            if (remaining != 0L) throw IntegrityError("文件大小不一致，未发布照片")
+            if (remaining != 0L) throw IntegrityError(tr(R.string.integrity_size_mismatch))
         }
     }
 }

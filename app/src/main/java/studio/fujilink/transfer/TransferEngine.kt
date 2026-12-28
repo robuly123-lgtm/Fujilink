@@ -4,6 +4,7 @@ import android.os.SystemClock
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import studio.fujilink.R
 import studio.fujilink.core.*
 import studio.fujilink.data.LibraryDao
 import studio.fujilink.data.TransferTask
@@ -83,7 +84,7 @@ internal class TransferEngine(
 
     private suspend fun checkRunning() {
         currentCoroutineContext().ensureActive()
-        if (session.closed) throw CancellationException("会话已结束")
+        if (session.closed) throw CancellationException(tr(R.string.session_ended))
     }
 
     suspend fun run() {
@@ -96,19 +97,20 @@ internal class TransferEngine(
             task.error?.let { failures[task.key] = it }
         }
         checkRunning()
-        trace("载入持久队列 · ${queue.size} 项")
+        trace(tr(R.string.trace_queue_loaded, queue.size))
         hub.live.value = if (session.failedLiveAttempt == hub.previewAttempt.value)
-            LiveFeed(issue = "取景通信中断，已恢复照片传输") else LiveFeed()
+            LiveFeed(issue = tr(R.string.live_interrupted_resumed)) else LiveFeed()
         val unavailable = when {
             !session.monitorRequested || port.viewfinder != null -> null
             !port.info.isFuji || !port.info.model.trim().equals("X-T5", true) || port.info.usbMode != 5 ->
-                "未确认 X-T5 联机模式，已关闭实时取景"
-            port.info.stores.none { it.live } -> "机身未提供实时取景存储区"
-            else -> "机身未报告兼容的 USB 取景接口或指令"
+                tr(R.string.live_tether_unconfirmed)
+            port.info.stores.none { it.live } -> tr(R.string.live_no_store)
+            else -> tr(R.string.live_no_interface)
         }
         unavailable?.let(trace)
         hub.state.update { if (session.closed) it else LinkState(Phase.SCANNING, session.deviceName, port.info,
-            "读取相机目录", sessionMode = session.mode, liveSupported = port.viewfinder != null, reason = unavailable) }
+            tr(R.string.engine_reading_camera), sessionMode = session.mode, liveSupported = port.viewfinder != null,
+            reason = unavailable) }
         updateIssue()
         nextStatus = now() + 12_000
         while (true) {
@@ -131,7 +133,7 @@ internal class TransferEngine(
             if (reading.isNotEmpty()) readBatch()
             if (initialScan && reading.isEmpty() && scanFailures == 0) {
                 initialScan = false
-                trace("基线已建立 · ${catalog.size} 个照片对象")
+                trace(tr(R.string.trace_baseline, catalog.size))
                 reconcileQueue()
                 dirty = true
             }
@@ -212,7 +214,7 @@ internal class TransferEngine(
             checkRunning()
             val match = task.remote.reconnectKey()?.let { groups[it]?.singleOrNull() }
             if (match == null) {
-                fail(task, "原对象不在相机当前列表（联机临时缓存可能已清除）；如已写卡可改用读卡导入")
+                fail(task, tr(R.string.fail_object_missing))
                 continue
             }
             val key = match.key()
@@ -226,7 +228,7 @@ internal class TransferEngine(
                 dao.rebind(task.key, next)
                 queue[key] = next
             }
-            trace("已按唯一源元数据恢复队列对象")
+            trace(tr(R.string.trace_queue_rebound))
         }
     }
 
@@ -237,7 +239,7 @@ internal class TransferEngine(
                 is Command.Retry -> {
                     val old = queue[command.key] ?: continue
                     if (!old.remote.sameObject(catalog[old.remote.handle])) {
-                        hub.notice.value = "相机中未找到该对象，请重新选择"
+                        hub.notice.value = tr(R.string.notice_object_not_found)
                         continue
                     }
                     val task = old.copy(error = null, manual = true, tries = 0)
@@ -262,7 +264,7 @@ internal class TransferEngine(
                     queue.remove(old.key)
                     failures.remove(old.key)
                     updateIssue()
-                    trace("用户忽略失败任务")
+                    trace(tr(R.string.trace_task_dismissed))
                 }
             }
         }
@@ -303,7 +305,7 @@ internal class TransferEngine(
         }
         if (removed.isNotEmpty() && !initialScan) {
             queue.values.filter { it.error == null && it.remote.handle in removed }.forEach {
-                fail(it, "相机已移除原对象，请检查机内卡和缓存")
+                fail(it, tr(R.string.fail_object_removed))
             }
         }
         if (fullRescan) {
@@ -325,17 +327,18 @@ internal class TransferEngine(
 
     private fun updateCamera(info: CameraInfo) {
         if (session.closed) return
-        val state = "模式=${info.usbMode ?: "?"} · 记录=${info.mediaRecord ?: "?"} · 优先=${info.priority ?: "?"} · " +
-            "缓存=${info.bufferFree ?: "?"} · 存储区=${info.stores.joinToString("/") { it.id.toString(16) }}"
+        val state = tr(R.string.engine_camera_state, info.usbMode?.toString() ?: "?", info.mediaRecord?.toString() ?: "?",
+            info.priority?.toString() ?: "?", info.bufferFree?.toString() ?: "?",
+            info.stores.joinToString("/") { it.id.toString(16) })
         if (state != lastCameraState) {
             lastCameraState = state
-            trace("相机状态 · $state")
+            trace(tr(R.string.trace_camera_state, state))
         }
         if (hub.state.value.camera != info) hub.state.update { it.copy(camera = info) }
         val slots = info.bufferFree
         if (slots != null && slots <= 2 && slots != lastFree) {
-            hub.notice.value = if (slots == 0) "相机临时缓存已满，请停止拍摄，核对原图"
-                else "临时缓存仅余 $slots，请暂停拍摄，核对原图"
+            hub.notice.value = if (slots == 0) tr(R.string.notice_buffer_full_engine)
+                else tr(R.string.notice_buffer_low_engine, slots)
         }
         lastFree = slots
     }
@@ -364,9 +367,9 @@ internal class TransferEngine(
                 if (count <= 10) deferred[handle] = (now() + minOf(count * 220L, 2000L)) to count
                 else {
                     deferred.remove(handle)
-                    lastProblem = "部分对象暂不可读，请在相机图库刷新"
+                    lastProblem = tr(R.string.problem_objects_unreadable)
                     updateIssue()
-                    trace("GetObjectInfo · 对象持续不可用")
+                    trace(tr(R.string.trace_object_unavailable))
                     if (index.isNew(handle)) hub.notice.value = lastProblem
                     queue.values.filter { it.remote.handle == handle && it.error == null }.forEach {
                         fail(it, lastProblem)
@@ -399,7 +402,7 @@ internal class TransferEngine(
                         dao.rebind(pending.key, replacement)
                         queue.remove(pending.key)
                         queue[replacement.key] = replacement
-                    } else fail(pending, "相机复用了对象编号，请确认原图仍在卡上")
+                    } else fail(pending, tr(R.string.fail_handle_reused))
                 }
             }
             stableAt[handle] = now()
@@ -438,7 +441,7 @@ internal class TransferEngine(
         }
         if (batch.isNotEmpty()) {
             dao.enqueue(batch)
-            trace("加入队列 · ${batch.size} 项")
+            trace(tr(R.string.trace_enqueued, batch.size))
         }
     }
 
@@ -462,9 +465,9 @@ internal class TransferEngine(
         lastUi = now()
         val message = when {
             lastProblem.isNotEmpty() -> lastProblem
-            initialScan -> "正在读取相机目录"
-            tether -> "等待机身快门"
-            else -> "已连接 · 读卡导入"
+            initialScan -> tr(R.string.engine_reading_camera)
+            tether -> tr(R.string.engine_wait_shutter)
+            else -> tr(R.string.engine_reader_connected)
         }
         hub.state.update { if (session.closed) it else it.copy(
             phase = if (initialScan) Phase.SCANNING else Phase.READY,
@@ -475,7 +478,7 @@ internal class TransferEngine(
     private suspend fun pollEvent(timeout: Long) {
         val event = port.event(timeout) ?: return
         if (port.info.isFuji && event.handle == FUJI_LIVE_HANDLE && event.code in setOf(0x4002, 0x4003, 0x4009, 0x400b)) return
-        trace("PTP 事件 ${event.code.hex()}")
+        trace(tr(R.string.trace_ptp_event, event.code.hex()))
         when (event.code) {
             0x4002, 0x4009, 0x400b -> {
                 val key = event.handle
@@ -495,7 +498,7 @@ internal class TransferEngine(
             }
             0x4004, 0x4005, 0x400c -> { nextScan = 0; nextStatus = 0 }
             0x400a -> {
-                lastProblem = "相机报告存储区已满，请暂停拍摄"
+                lastProblem = tr(R.string.problem_storage_full)
                 updateIssue()
                 hub.notice.value = lastProblem
             }
@@ -522,7 +525,7 @@ internal class TransferEngine(
         if (session.closed) return
         val issue = when {
             outOfSpace -> NoSpace().detail
-            failures.isNotEmpty() -> "有 ${failures.size} 项未完成：${failures.values.first()}"
+            failures.isNotEmpty() -> tr(R.string.issue_failed_count, failures.size, failures.values.first())
             else -> lastProblem.ifEmpty { null }
         }
         hub.state.update { it.copy(transferIssue = issue) }
@@ -535,7 +538,7 @@ internal class TransferEngine(
         failures[task.key] = reason
         updateIssue()
         hub.notice.value = reason
-        trace("任务等待处理 · $reason")
+        trace(tr(R.string.trace_task_failed, reason))
     }
 
     private suspend fun transfer(task: TransferTask, opts: Options) {
@@ -565,7 +568,7 @@ internal class TransferEngine(
                             dirty = true
                             return
                         }
-                        throw IntegrityError("相机对象未稳定或已替换")
+                        throw IntegrityError(tr(R.string.error_object_unstable))
                     }
                     checkRunning()
                     val result = runtime.store.save(port, task, opts, tryNo) { hub.progress.value = it }
@@ -595,7 +598,7 @@ internal class TransferEngine(
                         fail(task, e.publicReason(), tryNo)
                         return
                     }
-                    trace("${e.publicReason()} · 自动重试 $tryNo/2")
+                    trace(tr(R.string.trace_auto_retry, e.publicReason(), tryNo))
                     hub.progress.value = base.copy(stage = TransferStage.RETRY)
                     delay(450L * tryNo)
                 }

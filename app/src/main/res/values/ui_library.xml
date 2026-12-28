@@ -1,0 +1,52 @@
+<resources>
+    <string name="gallery_disconnected_title">未连接相机</string>
+    <string name="gallery_disconnected_hint">连接后可浏览相机开放的存储区，\n选择需要导入的原图。</string>
+    <string name="action_go_connect">前往连接</string>
+    <string name="gallery_filter_all">全部</string>
+    <string name="gallery_store">存储区 %1$d</string>
+    <string name="gallery_scanning">扫描中  %1$d / %2$d</string>
+    <string name="gallery_empty_title">暂无可读照片</string>
+    <string name="gallery_reading">正在读取照片目录</string>
+    <string name="gallery_tether_empty">联机模式可能只开放新拍摄的照片。\n查看存储卡请使用 USB 读卡器模式。</string>
+    <string name="gallery_reader_empty">请检查相机的存储卡或点击刷新</string>
+    <plurals name="gallery_original_count">
+        <item quantity="other">%1$d 个原图文件</item>
+    </plurals>
+    <string name="action_select_unseen">选择未导入</string>
+    <string name="action_clear_selection">清空选择</string>
+    <string name="content_selected">已选择</string>
+    <string name="action_select">选择</string>
+    <string name="label_imported">已导入</string>
+    <string name="action_import_selected">导入所选  %1$d</string>
+    <string name="album_empty_title">还没有导入照片</string>
+    <string name="album_favorites_empty_title">暂无收藏</string>
+    <string name="album_favorites_empty_hint">在预览中点按爱心即可收藏</string>
+    <string name="album_empty_hint">校验通过的原图会显示在这里，\n也会保存到手机的 Pictures 目录。</string>
+    <string name="action_view_all">查看全部</string>
+    <plurals name="album_count_favorites">
+        <item quantity="other">已收藏 %1$d 张</item>
+    </plurals>
+    <plurals name="album_count_imported">
+        <item quantity="other">已导入 %1$d 张</item>
+    </plurals>
+    <string name="content_favorite">已收藏</string>
+    <string name="queue_empty_title">没有传输任务</string>
+    <string name="queue_empty_hint">开始导入后，可在这里查看速度和校验结果。</string>
+    <string name="queue_paused">队列已暂停</string>
+    <string name="queue_pausing_current">当前文件完成后暂停</string>
+    <string name="queue_section_pending">待完成  ·  %1$d</string>
+    <string name="queue_section_verified">已校验  ·  %1$d</string>
+    <string name="queue_state_attempt">%1$s · 第 %2$d 次</string>
+    <string name="queue_wait_camera">等待原相机重连</string>
+    <string name="queue_state_paused">已暂停</string>
+    <string name="queue_wait_auto">等待启用自动传输</string>
+    <string name="queue_state_new_only">已切换为仅新拍</string>
+    <string name="queue_state_filtered">当前格式已排除</string>
+    <string name="queue_wait_transfer">等待传输</string>
+    <string name="action_retry">重试</string>
+    <string name="action_dismiss_failed">忽略失败任务</string>
+    <string name="content_source_incomplete">源复读未完成</string>
+    <string name="content_verification_complete">校验完成</string>
+    <string name="queue_progress_eta">%1$s  ·  约 %2$d 秒</string>
+    <string name="queue_verified_line">落盘 SHA-256 一致 · %1$s</string>
+</resources>

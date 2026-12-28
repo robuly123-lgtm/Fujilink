@@ -1,0 +1,55 @@
+<resources>
+    <string name="gallery_disconnected_title">Camera not connected</string>
+    <string name="gallery_disconnected_hint">Connect to browse the storage areas exposed by the camera\nand choose originals to import.</string>
+    <string name="action_go_connect">Go to connection</string>
+    <string name="gallery_filter_all">All</string>
+    <string name="gallery_store">Storage %1$d</string>
+    <string name="gallery_scanning">Scanning  %1$d / %2$d</string>
+    <string name="gallery_empty_title">No readable photos</string>
+    <string name="gallery_reading">Reading the photo catalog</string>
+    <string name="gallery_tether_empty">Tethered mode may expose only new captures.\nUse USB CARD READER mode to browse the memory card.</string>
+    <string name="gallery_reader_empty">Check the camera memory card or tap Rescan</string>
+    <plurals name="gallery_original_count">
+        <item quantity="one">%1$d original file</item>
+        <item quantity="other">%1$d original files</item>
+    </plurals>
+    <string name="action_select_unseen">Select not imported</string>
+    <string name="action_clear_selection">Clear selection</string>
+    <string name="content_selected">Selected</string>
+    <string name="action_select">Select</string>
+    <string name="label_imported">Imported</string>
+    <string name="action_import_selected">Import selected  %1$d</string>
+    <string name="album_empty_title">No imported photos yet</string>
+    <string name="album_favorites_empty_title">No favorites yet</string>
+    <string name="album_favorites_empty_hint">Tap the heart in preview to add a favorite</string>
+    <string name="album_empty_hint">Verified originals appear here\nand are saved in your phone\'s Pictures folder.</string>
+    <string name="action_view_all">View all</string>
+    <plurals name="album_count_favorites">
+        <item quantity="one">%1$d favorite</item>
+        <item quantity="other">%1$d favorites</item>
+    </plurals>
+    <plurals name="album_count_imported">
+        <item quantity="one">%1$d imported photo</item>
+        <item quantity="other">%1$d imported photos</item>
+    </plurals>
+    <string name="content_favorite">Favorite</string>
+    <string name="queue_empty_title">No transfer tasks</string>
+    <string name="queue_empty_hint">Start an import to see speed and verification results here.</string>
+    <string name="queue_paused">Queue paused</string>
+    <string name="queue_pausing_current">Will pause after the current file</string>
+    <string name="queue_section_pending">Pending  ·  %1$d</string>
+    <string name="queue_section_verified">Verified  ·  %1$d</string>
+    <string name="queue_state_attempt">%1$s · Attempt %2$d</string>
+    <string name="queue_wait_camera">Waiting for the original camera to reconnect</string>
+    <string name="queue_state_paused">Paused</string>
+    <string name="queue_wait_auto">Waiting for auto transfer to be enabled</string>
+    <string name="queue_state_new_only">Switched to new captures only</string>
+    <string name="queue_state_filtered">Excluded by the current format filter</string>
+    <string name="queue_wait_transfer">Waiting to transfer</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_dismiss_failed">Ignore failed task</string>
+    <string name="content_source_incomplete">Camera reread incomplete</string>
+    <string name="content_verification_complete">Verification complete</string>
+    <string name="queue_progress_eta">%1$s  ·  about %2$ds</string>
+    <string name="queue_verified_line">Saved SHA-256 matched · %1$s</string>
+</resources>

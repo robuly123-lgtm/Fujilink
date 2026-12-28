@@ -2,10 +2,29 @@ package studio.fujilink.data
 
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
+import studio.fujilink.R
 import studio.fujilink.core.RemotePhoto
+import studio.fujilink.core.tr
 
+// Stored values are stable tokens for existing databases; only display text is localized.
 internal const val SOURCE_VERIFIED = "源文件复读一致"
 internal const val SOURCE_DISABLED = "未启用源复读"
+internal const val SOURCE_UNAVAILABLE = "临时源已不可用"
+internal const val SOURCE_REPLACED = "临时对象已替换，未复读"
+internal const val SOURCE_BUSY = "相机忙，未完成复读"
+internal const val SOURCE_REFUSED = "相机不允许复读"
+internal const val SOURCE_DISCONNECTED = "源已断开，未完成复读"
+
+internal fun localizedSourceCheck(value: String): String = when (value) {
+    SOURCE_VERIFIED -> tr(R.string.source_verified)
+    SOURCE_DISABLED -> tr(R.string.source_disabled)
+    SOURCE_UNAVAILABLE -> tr(R.string.source_unavailable)
+    SOURCE_REPLACED -> tr(R.string.source_replaced)
+    SOURCE_BUSY -> tr(R.string.source_busy)
+    SOURCE_REFUSED -> tr(R.string.source_refused)
+    SOURCE_DISCONNECTED -> tr(R.string.source_disconnected)
+    else -> value
+}
 
 @Entity(tableName = "photos", indices = [Index("importedAt"), Index("uri", unique = true)])
 data class Photo(

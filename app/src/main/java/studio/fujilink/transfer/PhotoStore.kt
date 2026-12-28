@@ -12,6 +12,7 @@ import android.provider.MediaStore.MediaColumns as Col
 import androidx.exifinterface.media.ExifInterface
 import androidx.core.net.toUri
 import kotlinx.coroutines.*
+import studio.fujilink.R
 import studio.fujilink.core.*
 import studio.fujilink.data.*
 import studio.fujilink.usb.CameraPort
@@ -40,7 +41,7 @@ internal class PhotoStore(
 
     private fun location(uri: Uri): Location? =
         (resolver.query(uri, arrayOf(Col.DISPLAY_NAME, Col.RELATIVE_PATH, Col.IS_PENDING), null, null, null)
-            ?: throw LinkError("无法查询手机相册，请重试"))
+            ?: throw LinkError(tr(R.string.album_query_failed)))
             .use { c -> if (c.moveToFirst()) Location(c.getString(0), c.getString(1), c.getInt(2) == 1) else null }
 
     fun exists(photo: Photo): Boolean = runCatching {
@@ -51,7 +52,7 @@ internal class PhotoStore(
         resolver.openInputStream(uri)?.use {
             hashFile(if (prefixOnly) Segment(it, size) else it, size, diskBuffer)
         }
-            ?: throw LinkError("无法重新读取相册原图")
+            ?: throw LinkError(tr(R.string.album_reread_failed))
 
     // A record is never removed from the camera. This guard applies only to our own
     // unpublished MediaStore allocations, including interrupted writes after process death.
@@ -63,19 +64,19 @@ internal class PhotoStore(
 
     private fun publish(uri: Uri) {
         val values = ContentValues().apply { put(Col.IS_PENDING, 0) }
-        if (resolver.update(uri, values, null, null) != 1) throw LinkError("相册发布失败")
+        if (resolver.update(uri, values, null, null) != 1) throw LinkError(tr(R.string.album_publish_failed))
     }
 
     private suspend fun finishVerified(entry: PendingWrite, pending: Boolean, reread: Boolean): Photo {
         val photo = checkNotNull(entry.verified)
         val uri = entry.target.toUri()
         if (entry.target != photo.uri || uri.authority != MediaStore.AUTHORITY || photo.original != photo.displayName)
-            throw IntegrityError("暂存记录与原图不符")
+            throw IntegrityError(tr(R.string.pending_mismatch))
         if (reread) verify(Digest(photo.bytes, photo.sha256), disk(uri, photo.bytes))
         if (pending) publish(uri)
         val actual = location(uri)
         if (actual == null || actual.pending || actual.name != photo.original || actual.path != photo.directory)
-            throw IntegrityError("手机相册已变更文件名或目录，请核对原图")
+            throw IntegrityError(tr(R.string.album_changed))
         dao.finish(entry.sourceKey, entry.camera, photo, true)
         return photo
     }
@@ -92,10 +93,10 @@ internal class PhotoStore(
                     continue
                 }
                 finishVerified(entry, target.pending, reread = true)
-                trace("恢复已校验的本地文件")
+                trace(tr(R.string.trace_recovered))
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                trace("保留中断记录：${e.publicReason()}")
+                trace(tr(R.string.trace_retained, e.publicReason()))
             }
         }
     }
@@ -103,15 +104,16 @@ internal class PhotoStore(
     private fun freeDirectory(name: String, path: String): String {
         val found = resolver.query(files, arrayOf(Col._ID), "${Col.RELATIVE_PATH}=? AND ${Col.DISPLAY_NAME}=?",
             arrayOf(path, name), null)?.use { it.moveToFirst() } ?: false
-        return if (found) "${path}同名-${System.currentTimeMillis()}/" else path
+        return if (found) "$path${tr(R.string.folder_collision_name, System.currentTimeMillis())}/" else path
     }
 
     private fun allocate(name: String, path: String, shot: Long): Uri {
-        if (!safeLeaf(name)) throw LinkError("原文件名不受手机支持")
+        if (!safeLeaf(name)) throw LinkError(tr(R.string.filename_unsupported))
         // Allocate a fresh row; never resolve a pre-existing file for writing.
         // Providers may add a suffix on collision. Use a separate directory when possible.
         for (attempt in 0..2) {
-            val folder = if (attempt == 0) freeDirectory(name, path) else "${path}同名-${System.currentTimeMillis()}-$attempt/"
+            val folder = if (attempt == 0) freeDirectory(name, path)
+                else "$path${tr(R.string.folder_collision_attempt, System.currentTimeMillis(), attempt)}/"
             val values = ContentValues().apply {
                 put(Col.DISPLAY_NAME, name)
                 put(Col.MIME_TYPE, originalMime(name))
@@ -122,11 +124,11 @@ internal class PhotoStore(
             val uri = try {
                 resolver.insert(images, values)
             } catch (e: IllegalArgumentException) {
-                throw LinkError("系统相册不支持此文件格式", e)
-            } ?: throw LinkError("相册无法创建文件")
+                throw LinkError(tr(R.string.album_format_unsupported), e)
+            } ?: throw LinkError(tr(R.string.album_create_failed))
             try {
-                val actual = location(uri) ?: throw LinkError("相册未返回暂存文件")
-                if (!actual.pending) throw LinkError("相册无法隔离未完成的原图")
+                val actual = location(uri) ?: throw LinkError(tr(R.string.album_no_staging))
+                if (!actual.pending) throw LinkError(tr(R.string.album_isolation_failed))
                 if (actual.name == name) return uri
             } catch (e: Exception) {
                 runCatching { discard(uri) }
@@ -134,7 +136,7 @@ internal class PhotoStore(
             }
             discard(uri)
         }
-        throw LinkError("无法保留原始文件名")
+        throw LinkError(tr(R.string.filename_cannot_keep))
     }
 
     private fun captureTime(uri: Uri, name: String): Long = runCatching {
@@ -156,7 +158,7 @@ internal class PhotoStore(
     ): Saved = coroutineScope {
         val p = task.remote
         val started = SystemClock.elapsedRealtime()
-        if (!p.isReady()) throw LinkError("源文件尚未就绪")
+        if (!p.isReady()) throw LinkError(tr(R.string.source_not_ready))
         val context = currentCoroutineContext()
         val progress = Progress(task.key, p.name, TransferStage.COPYING, total = p.bytes, attempt = attempt)
         // A provider or Room failure after the durable journal must not cause
@@ -165,7 +167,7 @@ internal class PhotoStore(
             val target = location(write.target.toUri())
             if (target != null) {
                 if (write.camera != p.camera || write.verified?.bytes != p.bytes || write.verified.original != p.name)
-                    throw IntegrityError("待恢复原图与当前任务不符")
+                    throw IntegrityError(tr(R.string.recovery_mismatch))
                 onProgress(progress.copy(stage = TransferStage.DISK))
                 val recovered = finishVerified(write, target.pending, reread = true)
                 return@coroutineScope Saved(recovered, true)
@@ -183,7 +185,7 @@ internal class PhotoStore(
             onProgress(progress)
             val start = SystemClock.elapsedRealtime()
             val meter = Meter(start)
-            val pfd = resolver.openFileDescriptor(uri, "w") ?: throw LinkError("无法写入手机相册")
+            val pfd = resolver.openFileDescriptor(uri, "w") ?: throw LinkError(tr(R.string.album_write_failed))
             var elapsed: Long
             val fromCamera = ParcelFileDescriptor.AutoCloseOutputStream(pfd).use { out ->
                 // The window already coalesces large photos into 256 KiB writes.
@@ -233,19 +235,19 @@ internal class PhotoStore(
                     try {
                         val after = if (context.isActive) camera.inspect(p.handle) else null
                         if (volatile && !p.sameObject(after) && after?.isGrowingFrom(p) != true) {
-                            sourceCheck = if (after == null) "临时源已不可用" else "临时对象已替换，未复读"
+                            sourceCheck = if (after == null) SOURCE_UNAVAILABLE else SOURCE_REPLACED
                         } else {
-                            if (!p.sameObject(after)) throw IntegrityError("源对象已改变，等待重新读取")
+                            if (!p.sameObject(after)) throw IntegrityError(tr(R.string.source_changed))
                             window.copy(p.bytes, independent::accept) { camera.reread(p, it) }
                             source = independent.complete()
                             sourceCheck = SOURCE_VERIFIED
                         }
                     } catch (e: PtpRefused) {
                         if (!volatile || e.response !in setOf(0x2008, 0x200f, 0x2005, 0x2019)) throw e
-                        sourceCheck = if (e.response == 0x2019) "相机忙，未完成复读" else "相机不允许复读"
+                        sourceCheck = if (e.response == 0x2019) SOURCE_BUSY else SOURCE_REFUSED
                     } catch (e: TransportLost) {
                         if (!volatile) throw e
-                        sourceCheck = "源已断开，未完成复读"
+                        sourceCheck = SOURCE_DISCONNECTED
                     }
                     // A disconnect can lose just the final PTP response. Never
                     // ignore contradictory bytes that already reached the phone.
@@ -261,11 +263,11 @@ internal class PhotoStore(
                 // A missing final USB response cannot turn contradictory bytes into
                 // success, even when only a prefix of the volatile object survived.
                 if (prefix != null && prefix != disk(uri, prefix.size, prefixOnly = true))
-                    throw IntegrityError("源文件复读中断，已收部分与落盘原图不一致")
+                    throw IntegrityError(tr(R.string.source_partial_conflict))
                 fun logVerified() {
-                    trace("SHA-256 · 传输与落盘一致 · $sourceCheck")
-                    trace("原图 ${p.bytes} B · 首遍 $elapsed ms · 同步 ${synced - start - elapsed} ms · " +
-                        "落盘复读 ${local.diskMs} ms · 源复读 $sourceMs ms · 总计 ${SystemClock.elapsedRealtime() - started} ms")
+                    trace(tr(R.string.trace_verified, localizedSourceCheck(sourceCheck)))
+                    trace(tr(R.string.trace_copy_timing, p.bytes, elapsed, synced - start - elapsed))
+                    trace(tr(R.string.trace_reread_timing, local.diskMs, sourceMs, SystemClock.elapsedRealtime() - started))
                 }
                 val old = dao.byHash(fromCamera.sha256)
                 if (old != null && exists(old) && disk(old.uri.toUri(), old.bytes) == fromCamera) {
@@ -296,7 +298,7 @@ internal class PhotoStore(
         } finally {
             if (!durable) withContext(NonCancellable) {
                 runCatching { discard(uri); dao.forgetWrite(uri.toString()) }
-                    .onFailure { trace("暂存项将在下次启动时清理") }
+                    .onFailure { trace(tr(R.string.trace_cleanup_later)) }
             }
         }
     }
@@ -309,18 +311,18 @@ internal class PhotoStore(
                     put(Col.DATE_TAKEN, taken)
                     if (dir != actualDay) put(Col.RELATIVE_PATH, freeDirectory(name, actualDay))
                 }
-                if (resolver.update(uri, values, null, null) != 1) throw LinkError("无法设置拍摄日期")
+                if (resolver.update(uri, values, null, null) != 1) throw LinkError(tr(R.string.date_set_failed))
             }
         }
-        var place = location(uri) ?: throw LinkError("暂存文件已丢失")
+        var place = location(uri) ?: throw LinkError(tr(R.string.staging_lost))
         if (place.name != name) {
             val repair = ContentValues().apply {
-                put(Col.RELATIVE_PATH, "${place.path}同名-${System.currentTimeMillis()}/")
+                put(Col.RELATIVE_PATH, "${place.path}${tr(R.string.folder_collision_name, System.currentTimeMillis())}/")
                 put(Col.DISPLAY_NAME, name)
             }
             resolver.update(uri, repair, null, null)
-            place = location(uri) ?: throw LinkError("暂存文件已丢失")
-            if (place.name != name) throw LinkError("手机相册无法保留原文件名")
+            place = location(uri) ?: throw LinkError(tr(R.string.staging_lost))
+            if (place.name != name) throw LinkError(tr(R.string.album_cannot_keep_name))
         }
         return place
     }

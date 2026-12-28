@@ -1,0 +1,30 @@
+<resources>
+    <string name="connection_reading_directory">Reading camera folders</string>
+    <string name="connection_tether_hint">Shoot with the physical shutter; check card recording first</string>
+    <string name="connection_reader_hint">Select photos in Camera gallery</string>
+    <string name="connection_incomplete">Connection failed</string>
+    <string name="connection_connect_camera">Connect camera</string>
+    <string name="connection_wait_closing">Wait for the session to close before turning off the camera</string>
+    <string name="connection_tether_instruction">Set the camera to USB TETHER SHOOTING AUTO and review the card risk before connecting</string>
+    <string name="connection_reader_instruction">On the X-T5, select USB CARD READER and connect the phone with a USB-C cable</string>
+    <string name="connection_cancel">Cancel connection</string>
+    <string name="connection_reconnect">Reconnect</string>
+    <string name="connection_detect">Detect camera</string>
+    <string name="metric_realtime_speed">Live speed</string>
+    <string name="metric_transferred_today">Transferred today</string>
+    <string name="unit_photos">photos</string>
+    <string name="action_view_queue">View transfer queue</string>
+    <string name="transfer_auto">Auto transfer</string>
+    <string name="transfer_paused_open_queue">Queue paused. Open Transfer queue to resume.</string>
+    <string name="transfer_mode_summary">%1$s  ·  %2$s</string>
+    <string name="camera_battery">Battery %1$d%%</string>
+    <string name="camera_storage_free">Storage %1$d · %2$s free</string>
+    <string name="media_record_raw_jpeg">Camera reports RAW + JPEG recording. Test and verify the card.</string>
+    <string name="media_record_raw_only_dashboard">Camera reports RAW only. Check both formats on the card.</string>
+    <string name="media_record_jpeg_only_dashboard">Camera reports JPEG only. RAW may be lost.</string>
+    <string name="media_record_none_dashboard">Camera reports no card recording. Originals may be lost on disconnect.</string>
+    <string name="media_record_unknown_dashboard">Card recording unconfirmed. Test with non-critical photos.</string>
+    <string name="camera_buffer_remaining"> · Buffer: %1$d</string>
+    <string name="camera_priority_usb_dashboard">\nUSB priority: physical shutter may be unavailable</string>
+    <string name="action_fullscreen_preview">Fullscreen preview</string>
+</resources>

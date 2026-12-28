@@ -34,7 +34,7 @@ class LinkService : Service() {
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Fujilink:USB")
             .apply { setReferenceCounted(false) }
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "相机传输", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL, tr(R.string.notification_channel), NotificationManager.IMPORTANCE_LOW)
         )
     }
 
@@ -49,12 +49,12 @@ class LinkService : Service() {
         }
         val session = hub.active
         if (session == null || !hub.manager.hasPermission(session.usb)) {
-            if (session != null) hub.ended(session, LinkError("USB 授权已丢失"))
+            if (session != null) hub.ended(session, LinkError(tr(R.string.error_usb_permission_lost)))
             stopSelf()
             return START_NOT_STICKY
         }
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION, notification("正在连接相机", null),
+            ServiceCompat.startForeground(this, NOTIFICATION, notification(tr(R.string.status_opening_title), null),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         } catch (e: SecurityException) {
             hub.ended(session, e)
@@ -67,9 +67,9 @@ class LinkService : Service() {
             combine(hub.state, hub.progress, hub.paused) { link, p, paused ->
                 val title = when {
                     link.phase == Phase.CLOSING -> link.message
-                    paused -> "队列已暂停"
-                    p != null -> p.stage.title
-                    else -> link.message.ifBlank { "USB 已连接" }
+                    paused -> tr(R.string.queue_paused)
+                    p != null -> tr(p.stage.titleRes)
+                    else -> link.message.ifBlank { tr(R.string.notification_usb_connected) }
                 }
                 title to p
             }.collect { (title, p) -> notifyStatus(title, p) }
@@ -79,7 +79,7 @@ class LinkService : Service() {
             try {
                 withContext(Dispatchers.IO) { hub.sessionLock.withLock { runConnection(session) } }
             } catch (e: CancellationException) {
-                failure = LinkError("会话异常中断，请核对机身状态和原图")
+                failure = LinkError(tr(R.string.error_session_interrupted))
                 throw e
             } catch (e: Exception) {
                 failure = e
@@ -118,7 +118,7 @@ class LinkService : Service() {
             } catch (e: TransportLost) {
                 if (SystemClock.elapsedRealtime() - started > 45_000) failures = 0
                 if (++failures > 3 || session.closed || !hub.manager.hasPermission(session.usb)) throw e
-                val text = "正在重连 · $failures/3"
+                val text = tr(R.string.status_reconnecting, failures)
                 app.diagnostic.note("${e.detail} · $text")
                 hub.live.value = LiveFeed()
                 hub.state.update { if (session.closed) it else it.copy(phase = Phase.RECONNECTING, message = text, reason = e.detail) }
@@ -127,8 +127,8 @@ class LinkService : Service() {
         }
         // Stopping in the retry delay never went through a successful port.close().
         currentCoroutineContext().ensureActive()
-        if (failures > 0) throw LinkError("重连已停止，机身未确认关闭会话。请核对原图和机身状态，勿直接拔线")
-        throw LinkError("连接已取消，尚未建立会话。请先确认机身状态")
+        if (failures > 0) throw LinkError(tr(R.string.error_reconnect_stopped))
+        throw LinkError(tr(R.string.error_connection_cancelled))
     }
 
     @Synchronized private fun keepAwake(needed: Boolean) {
@@ -164,12 +164,13 @@ class LinkService : Service() {
             Intent(this, LinkService::class.java).setAction(key), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_link).setContentTitle("Fujilink · $title")
-            .setContentText(if (hub.paused.value && p != null) "完成当前文件后暂停" else "USB 有线连接")
+            .setContentText(if (hub.paused.value && p != null) tr(R.string.notification_pausing_current)
+                else tr(R.string.notification_usb_wired))
             .setContentIntent(main).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .addAction(0, if (hub.paused.value) "继续" else "暂停", action(PAUSE))
+            .addAction(0, tr(if (hub.paused.value) R.string.action_resume else R.string.action_pause), action(PAUSE))
             .apply {
-                if (hub.active?.mode != Mode.TETHER) addAction(0, "断开", action(STOP))
+                if (hub.active?.mode != Mode.TETHER) addAction(0, tr(R.string.action_disconnect), action(STOP))
                 if (p != null) setProgress(100, ((p.ratio ?: 0f) * 100).toInt(), p.ratio == null)
             }.build()
     }

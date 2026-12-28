@@ -1,5 +1,7 @@
 package studio.fujilink.preview
 
+import studio.fujilink.R
+import studio.fujilink.core.tr
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.io.DataInputStream
@@ -61,37 +63,37 @@ internal fun readFujiNotes(bytes: ByteArray?): FujiNotes {
         val value = word(offset + 8)
         when (word(offset)) {
             0x1401 -> simulation = when (value) {
-                0 -> "PROVIA / 标准"
-                0x120 -> "ASTIA / 柔和"
-                0x200, 0x400 -> "Velvia / 鲜艳"
+                0 -> tr(R.string.film_provia_standard)
+                0x120 -> tr(R.string.film_astia_soft)
+                0x200, 0x400 -> tr(R.string.film_velvia_vivid)
                 0x500 -> "PRO Neg. Std"
                 0x501 -> "PRO Neg. Hi"
                 0x600 -> "CLASSIC CHROME"
-                0x700 -> "ETERNA / 电影"
+                0x700 -> tr(R.string.film_eterna_cinema)
                 0x800 -> "CLASSIC Neg."
-                0x900 -> "ETERNA 漂白效果"
+                0x900 -> tr(R.string.film_eterna_bleach)
                 0xa00 -> "NOSTALGIC Neg."
                 0xb00 -> "REALA ACE"
                 else -> null
             }
             0x1003 -> monochrome = when (value) {
-                in 0x300..0x303, in 0x500..0x503 -> (if (value >= 0x500) "ACROS" else "黑白") +
+                in 0x300..0x303, in 0x500..0x503 -> (if (value >= 0x500) "ACROS" else tr(R.string.film_bw)) +
                     listOf("", " + R", " + Ye", " + G")[value and 3]
-                0x310 -> "棕褐色"
+                0x310 -> tr(R.string.film_sepia)
                 else -> null
             }
             0x1002 -> wb = when (value) {
-                0 -> "自动"
-                1 -> "自动 · 白色优先"
-                2 -> "自动 · 氛围优先"
-                0x100 -> "晴天"
-                0x200 -> "阴天"
-                in 0x300..0x304 -> "荧光灯"
-                0x400 -> "白炽灯"
-                0x500 -> "闪光灯"
-                0x600 -> "水下"
-                in 0xf00..0xf04 -> "自定义"
-                0xff0 -> "色温"
+                0 -> tr(R.string.preview_wb_auto)
+                1 -> tr(R.string.wb_auto_white)
+                2 -> tr(R.string.wb_auto_ambience)
+                0x100 -> tr(R.string.wb_daylight)
+                0x200 -> tr(R.string.wb_cloudy)
+                in 0x300..0x304 -> tr(R.string.wb_fluorescent)
+                0x400 -> tr(R.string.wb_incandescent)
+                0x500 -> tr(R.string.wb_flash)
+                0x600 -> tr(R.string.wb_underwater)
+                in 0xf00..0xf04 -> tr(R.string.wb_custom)
+                0xff0 -> tr(R.string.wb_temperature)
                 else -> null
             }
         }

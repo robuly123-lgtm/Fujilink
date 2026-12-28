@@ -39,26 +39,27 @@ class ViewerTest {
                 var id by remember { mutableStateOf("first") }
                 MaterialTheme { PhotoViewer(vm, photos, id, { id = it }, {}) }
             }
+            fun text(id: Int) = ui.activity.getString(id)
             fun waitImage() {
                 ui.waitUntil(10_000) {
-                    ui.onAllNodesWithContentDescription("照片预览").fetchSemanticsNodes().isNotEmpty()
+                    ui.onAllNodesWithContentDescription(text(R.string.content_photo_preview)).fetchSemanticsNodes().isNotEmpty()
                 }
                 ui.waitForIdle()
             }
             waitImage()
-            val image = ui.onNodeWithContentDescription("照片预览")
+            val image = ui.onNodeWithContentDescription(text(R.string.content_photo_preview))
             val bounds = image.fetchSemanticsNode().boundsInRoot
             org.junit.Assert.assertTrue(bounds.width > bounds.height)
             image.performTouchInput { doubleClick() }
             image.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "100%"))
             image.performTouchInput { doubleClick() }
-            ui.onNodeWithContentDescription("九宫格").performClick()
-            ui.onNodeWithContentDescription("RGB 直方图").performClick()
+            ui.onNodeWithContentDescription(text(R.string.content_rule_of_thirds)).performClick()
+            ui.onNodeWithContentDescription(text(R.string.content_rgb_histogram)).performClick()
             image.performTouchInput { swipeLeft() }
             waitImage()
             ui.onNodeWithText("SECOND.JPG").assertIsDisplayed()
-            ui.onNodeWithContentDescription("照片参数").performClick()
-            ui.onNodeWithText("照片信息").assertIsDisplayed()
+            ui.onNodeWithContentDescription(text(R.string.content_photo_options)).performClick()
+            ui.onNodeWithText(text(R.string.sheet_photo_info_title)).assertIsDisplayed()
             ui.onNodeWithText("3072 × 2048").performScrollTo().assertIsDisplayed()
         } finally {
             file.delete()

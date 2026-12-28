@@ -1,0 +1,25 @@
+<resources>
+    <string name="viewer_buffer_full">Camera buffer full. Stop shooting.</string>
+    <string name="viewer_buffer_low">Camera buffer left: %1$d. Pause shooting.</string>
+    <string name="action_close_preview">Close preview</string>
+    <string name="viewer_compare_name">Compare  %1$s</string>
+    <string name="action_favorite">Favorite</string>
+    <string name="content_photo_options">Photo details</string>
+    <string name="sheet_rating_title">Star rating</string>
+    <string name="content_rgb_histogram">RGB histogram</string>
+    <string name="content_rule_of_thirds">Rule of thirds grid</string>
+    <string name="sheet_clipping_title">Exposure warnings</string>
+    <string name="content_compare_photos">Compare photos</string>
+    <plurals name="content_rating_stars">
+        <item quantity="one">%1$d star</item>
+        <item quantity="other">%1$d stars</item>
+    </plurals>
+    <string name="sheet_photo_info_title">Photo information</string>
+    <string name="clipping_highlights">Highlight clipping · Red</string>
+    <string name="clipping_shadows">Shadow clipping · Blue</string>
+    <string name="clipping_note">RGB samples from the display preview, for reference only. Highlights: any channel ≥ 254. Shadows: all channels ≤ 3.</string>
+    <string name="sheet_choose_compare">Choose a photo to compare</string>
+    <string name="preview_unavailable_title">Preview unavailable</string>
+    <string name="preview_unavailable_hint">Check the original\'s location or whether this phone supports its format</string>
+    <string name="content_photo_preview">Photo preview</string>
+</resources>

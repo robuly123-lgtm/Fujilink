@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import studio.fujilink.MainViewModel
+import studio.fujilink.R
 import studio.fujilink.core.*
 
 @Composable private fun Item(name: String, value: String = "", action: () -> Unit) {
@@ -48,66 +50,70 @@ import studio.fujilink.core.*
     var editing by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         TwoColumns({
-            Section("传输  ·  ${opts.mode.title}")
+            Section(stringResource(R.string.settings_section_transfer, stringResource(opts.mode.titleRes)))
             PanelBox {
-                Item("导入范围", opts.rule.title) { editing = "range" }
+                Item(stringResource(R.string.settings_import_range), stringResource(opts.rule.titleRes)) { editing = "range" }
                 Rule()
-                Item("自动传输格式", opts.filter.title) { editing = "filter" }
+                Item(stringResource(R.string.settings_auto_formats), stringResource(opts.filter.titleRes)) { editing = "filter" }
                 Rule()
-                Item("保存目录", "Pictures/${opts.folder}/") { editing = "path" }
+                Item(stringResource(R.string.settings_save_folder), "Pictures/${opts.folder}/") { editing = "path" }
             }
-            Section("完成后")
+            Section(stringResource(R.string.settings_section_after))
             PanelBox {
-                SwitchRow("全屏预览最新照片", opts.autoPreview) { b -> vm.edit { it.copy(autoPreview = b) } }
+                SwitchRow(stringResource(R.string.settings_auto_preview), opts.autoPreview) { b -> vm.edit { it.copy(autoPreview = b) } }
                 Rule()
-                SwitchRow("振动提示", opts.vibrate) { b -> vm.edit { it.copy(vibrate = b) } }
+                SwitchRow(stringResource(R.string.settings_vibrate), opts.vibrate) { b -> vm.edit { it.copy(vibrate = b) } }
                 Rule()
                 NotificationSettings()
             }
         }, {
-            Section("完整性与兼容性")
+            Section(stringResource(R.string.settings_section_integrity))
             PanelBox {
-                SwitchRow("额外复读相机源文件", opts.readBackSource, detail = "关闭后仍校验传输流和落盘 SHA-256。") { b ->
+                SwitchRow(stringResource(R.string.settings_readback_source), opts.readBackSource,
+                    detail = stringResource(R.string.settings_readback_source_detail)) { b ->
                     vm.edit { it.copy(readBackSource = b) }
                 }
                 Rule()
-                SwitchRow("兼容 PTP", opts.forcePtp, enabled = !link.connected && !link.busy,
-                    detail = "读取异常时断开后启用。使用同步 PTP，关闭 X-T5 源复读预读。") { b ->
+                SwitchRow(stringResource(R.string.settings_compatible_ptp), opts.forcePtp, enabled = !link.connected && !link.busy,
+                    detail = stringResource(R.string.settings_compatible_ptp_detail)) { b ->
                     vm.edit { it.copy(forcePtp = b) }
                 }
             }
-            Section("帮助")
+            Section(stringResource(R.string.settings_section_help))
             PanelBox {
-                Item("X-T5 连接指南", action = guide)
+                Item(stringResource(R.string.xt5_connection_guide), action = guide)
                 Rule()
-                Item("USB 诊断", action = debug)
+                Item(stringResource(R.string.settings_usb_diagnostics), action = debug)
             }
         })
-        Text("Fujilink 1.1.4  ·  仅本地存储  ·  无网络权限",
+        Text(stringResource(R.string.settings_footer),
             Modifier.fillMaxWidth().padding(top = 22.dp), color = Dim, fontSize = 12.sp, textAlign = TextAlign.Center)
     }
     if (editing == "path") {
         var path by remember { mutableStateOf(opts.folder) }
-        AlertDialog(onDismissRequest = { editing = "" }, title = { Text("保存目录") },
+        AlertDialog(onDismissRequest = { editing = "" }, title = { Text(stringResource(R.string.settings_folder_title)) },
             text = {
                 Column {
-                    Text("Pictures 文件夹下的子目录，按拍摄日期自动分组。", color = Muted)
+                    Text(stringResource(R.string.settings_folder_help), color = Muted)
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(path, { path = it }, singleLine = true, label = { Text("相对目录") },
+                    OutlinedTextField(path, { path = it }, singleLine = true,
+                        label = { Text(stringResource(R.string.settings_relative_folder)) },
                         isError = !validFolder(path), supportingText = { Text(if (validFolder(path))
-                            "Pictures/$path/年-月-日/" else "请使用有效的文件夹名称，可用 / 分隔") })
+                            stringResource(R.string.settings_folder_preview, path) else stringResource(R.string.settings_folder_invalid)) })
                 }
             },
-            confirmButton = { TextButton({ vm.edit { it.copy(folder = path) }; editing = "" }, enabled = validFolder(path)) { Text("保存") } },
-            dismissButton = { TextButton({ editing = "" }) { Text("取消") } })
+            confirmButton = { TextButton({ vm.edit { it.copy(folder = path) }; editing = "" }, enabled = validFolder(path)) {
+                Text(stringResource(R.string.action_save)) } },
+            dismissButton = { TextButton({ editing = "" }) { Text(stringResource(R.string.action_cancel)) } })
     }
     if (editing == "range" || editing == "filter") {
         val range = editing == "range"
-        val choices = if (range) Selection.entries.map { it.title } else Filter.entries.map { it.title }
-        AlertDialog(onDismissRequest = { editing = "" }, title = { Text(if (range) "导入范围" else "自动传输格式") },
+        AlertDialog(onDismissRequest = { editing = "" },
+            title = { Text(stringResource(if (range) R.string.settings_import_range_title else R.string.settings_auto_formats_title)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    choices.forEachIndexed { i, text ->
+                    val labels = if (range) Selection.entries.map { it.titleRes } else Filter.entries.map { it.titleRes }
+                    labels.forEachIndexed { i, titleRes ->
                         Row(Modifier.fillMaxWidth().clickable {
                             vm.edit { if (range) it.withRule(Selection.entries[i]).copy(auto = Selection.entries[i] != Selection.MANUAL)
                                 else it.copy(filter = Filter.entries[i]) }
@@ -115,16 +121,16 @@ import studio.fujilink.core.*
                         }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                             RadioButton((if (range) opts.rule.ordinal else opts.filter.ordinal) == i, null)
                             Spacer(Modifier.width(12.dp))
-                            Text(text)
+                            Text(stringResource(titleRes))
                         }
                     }
-                    Text(when {
-                        !range -> "手动勾选可导入其他格式。"
-                        opts.mode == Mode.READER -> "读卡时相机可能无法拍摄。选「仅连接后新拍」会跳过连接时已有的文件。"
-                        else -> "联机模式的存储区可能仅保留本次拍摄的文件。"
-                    }, color = Muted, fontSize = 13.sp)
+                    Text(stringResource(when {
+                        !range -> R.string.settings_filter_hint
+                        opts.mode == Mode.READER -> R.string.settings_range_reader_hint
+                        else -> R.string.settings_range_tether_hint
+                    }), color = Muted, fontSize = 13.sp)
                 }
-            }, confirmButton = { TextButton({ editing = "" }) { Text("关闭") } })
+            }, confirmButton = { TextButton({ editing = "" }) { Text(stringResource(R.string.action_close)) } })
     }
 }
 
@@ -141,7 +147,8 @@ import studio.fujilink.core.*
         enabled = manager.areNotificationsEnabled()
         onPauseOrDispose { }
     }
-    Item("传输通知", if (enabled) "已开启" else "未开启") {
+    Item(stringResource(R.string.settings_notification),
+        stringResource(if (enabled) R.string.settings_notification_on else R.string.settings_notification_off)) {
         if (Build.VERSION.SDK_INT >= 33 && !requested &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             request.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -154,7 +161,9 @@ import studio.fujilink.core.*
 
 @Composable private fun SubTitle(title: String, back: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp)) {
-        IconButton(back, Modifier.align(Alignment.CenterStart)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
+        IconButton(back, Modifier.align(Alignment.CenterStart)) {
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
+        }
         Text(title, Modifier.align(Alignment.Center), fontWeight = FontWeight.Medium, fontSize = 17.sp,
             letterSpacing = .5.sp)
     }
@@ -163,7 +172,7 @@ import studio.fujilink.core.*
 
 @Composable internal fun Guide(back: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        SubTitle("X-T5 连接指南", back)
+        SubTitle(stringResource(R.string.xt5_connection_guide), back)
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 500.dp
             val artWidth = if (maxWidth < 640.dp) .28f else .35f
@@ -171,12 +180,13 @@ import studio.fujilink.core.*
                 if (wide) ConnectionArt(Modifier.fillMaxWidth(artWidth).fillMaxHeight().padding(bottom = 28.dp))
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 30.dp)) {
                     if (!wide) ConnectionArt(Modifier.fillMaxWidth().height(155.dp))
-                    GuideStep("01", "准备手机和数据线", "相机无需安装软件或刷机。手机开启 OTG，用 1 米内的 USB-C 数据线直连。")
-                    GuideStep("02", "启用 USB 通信", "机身「网络/USB 设置 → USB 电源/通讯设置」选「自动」或「电源关/通信开」。")
-                    GuideStep("03", "选择机身连接模式", "监看和即拍即传：机身选「USB TETHER 自动拍摄」（AUTO）。关机插线再开机。打开 Fujilink 即自动检测，允许 USB 访问并确认写卡风险。不要用固定模式。\n\n导入已有照片：相机选「USB 读卡器」，应用在右上角「⋯ → 连接与传输」选「读卡导入」。开机后插线。读卡时无实时取景，可能不能拍摄。")
-                    Text("联机可能不写卡。请先试拍，核对手机原图和存储卡。X-T5 联机效果仍待实机验证。", Modifier.padding(vertical = 12.dp), color = Amber, fontSize = 14.sp, lineHeight = 22.sp)
-                    GuideStep("04", "查看画面", "默认只读取景。需要连续刷新时，在联机确认框勾选「连续取景：允许清除本次临时预览」。轻点画面显示或收起操作区。传输原图时取景暂停，轻点拍后照片可放大。若提示源复读未完成，请核对手机与实卡原件。")
-                    GuideStep("05", "安全断开", "先停拍，等所有原图校验完成。轻点操作区连接状态，点「断开」。等「会话已关闭」并确认机身退出联机，再关相机，最后拔线。直接拔线可能使机身无法关机。")
+                    GuideStep("01", stringResource(R.string.guide_step1_title), stringResource(R.string.guide_step1_body))
+                    GuideStep("02", stringResource(R.string.guide_step2_title), stringResource(R.string.guide_step2_body))
+                    GuideStep("03", stringResource(R.string.guide_step3_title), stringResource(R.string.guide_step3_body))
+                    Text(stringResource(R.string.guide_warning), Modifier.padding(vertical = 12.dp), color = Amber,
+                        fontSize = 14.sp, lineHeight = 22.sp)
+                    GuideStep("04", stringResource(R.string.guide_step4_title), stringResource(R.string.guide_step4_body))
+                    GuideStep("05", stringResource(R.string.guide_step5_title), stringResource(R.string.guide_step5_body))
                 }
             }
         }
@@ -203,19 +213,21 @@ import studio.fujilink.core.*
         if (uri != null) vm.export(uri)
     }
     Column(Modifier.fillMaxSize()) {
-        SubTitle("USB 诊断", back)
+        SubTitle(stringResource(R.string.settings_usb_diagnostics), back)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
             .padding(bottom = 30.dp)) {
             if (state.message.isNotEmpty()) Text(state.message, color = if (state.phase == Phase.ERROR) Error else Muted)
-            DiagnosticBlock("USB 设备", usb)
-            DiagnosticBlock("PTP / MTP 能力", vm.diagnostics.capability(state.camera))
-            Section("日志导出")
-            Primary("导出脱敏日志", Icons.Outlined.FileDownload, Modifier.fillMaxWidth()) {
+            DiagnosticBlock(stringResource(R.string.diagnostics_usb_device), usb)
+            DiagnosticBlock(stringResource(R.string.diagnostics_capabilities), vm.diagnostics.capability(state.camera))
+            Section(stringResource(R.string.diagnostics_log_section))
+            Primary(stringResource(R.string.diagnostics_export_action), Icons.Outlined.FileDownload, Modifier.fillMaxWidth()) {
                 picker.launch("Fujilink-USB.txt")
             }
-            Text("请保存至手机本地。日志排除设备路径、序列号、存储卷名、照片名、摘要及 EXIF。",
+            Text(stringResource(R.string.diagnostics_export_note),
                 color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 9.dp))
-            DiagnosticBlock("近期通信", events.joinToString("\n").ifEmpty { "暂无通信记录" })
+            DiagnosticBlock(stringResource(R.string.diagnostics_recent), events.joinToString("\n").ifEmpty {
+                stringResource(R.string.diagnostics_empty)
+            })
         }
     }
 }

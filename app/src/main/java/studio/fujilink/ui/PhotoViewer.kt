@@ -33,6 +33,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -50,6 +52,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import studio.fujilink.MainViewModel
+import studio.fujilink.R
 import studio.fujilink.core.Mode
 import studio.fujilink.data.Photo
 import studio.fujilink.preview.*
@@ -153,7 +156,7 @@ private fun DrawScope.drawFrame(
         }
         val slots = link.camera?.bufferFree
         if (link.connected && link.sessionMode == Mode.TETHER && slots != null && slots <= 2) {
-            Text(if (slots == 0) "机身缓存已满，请停止拍摄" else "机身缓存仅余 $slots，请暂停拍摄",
+            Text(stringResource(if (slots == 0) R.string.viewer_buffer_full else R.string.viewer_buffer_low, slots),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls) 78.dp else 18.dp)
                     .background(Color.Black.copy(.8f), ButtonShape).padding(horizontal = 12.dp, vertical = 7.dp),
                 fontSize = 13.sp, color = Amber)
@@ -162,37 +165,42 @@ private fun DrawScope.drawFrame(
             Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(
                 listOf(Color.Black.copy(.9f), Color.Transparent))).padding(6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton(exit) { Icon(Icons.Outlined.Close, "关闭预览") }
+                IconButton(exit) { Icon(Icons.Outlined.Close, stringResource(R.string.action_close_preview)) }
                 Column(Modifier.weight(1f)) {
                     Text(photo.original, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 15.sp,
                         fontWeight = FontWeight.Medium)
-                    Text(other?.let { "对比  ${it.original}" } ?: "${index+1} / ${photos.size}   ·   ${bytes(photo.bytes)}",
+                    Text(other?.let { stringResource(R.string.viewer_compare_name, it.original) }
+                        ?: "${index+1} / ${photos.size}   ·   ${bytes(photo.bytes)}",
                         fontSize = 11.sp, color = Muted, maxLines = 1)
                 }
                 IconButton({ vm.favorite(photo) }) {
                     Icon(if (photo.favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        "收藏", tint = if (photo.favorite) Green else White)
+                        stringResource(R.string.action_favorite), tint = if (photo.favorite) Green else White)
                 }
-                IconButton({ sheet = "data" }) { Icon(Icons.Outlined.Info, "照片参数") }
+                IconButton({ sheet = "data" }) { Icon(Icons.Outlined.Info, stringResource(R.string.content_photo_options)) }
             }
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(
                 listOf(Color.Transparent, Color.Black.copy(.92f)))).padding(vertical = 12.dp, horizontal = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ sheet = "rating" }) {
-                    Icon(if (photo.stars > 0) Icons.Filled.Star else Icons.Outlined.StarBorder, "星级评分",
-                        tint = if (photo.stars > 0) Amber else White)
+                    Icon(if (photo.stars > 0) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        stringResource(R.string.sheet_rating_title), tint = if (photo.stars > 0) Amber else White)
                 }
                 IconButton({ histogram = !histogram }) {
-                    Icon(Icons.Outlined.BarChart, "RGB 直方图", tint = if (histogram) Green else White)
+                    Icon(Icons.Outlined.BarChart, stringResource(R.string.content_rgb_histogram),
+                        tint = if (histogram) Green else White)
                 }
                 IconButton({ grid = !grid }) {
-                    Icon(Icons.Outlined.GridOn, "九宫格", tint = if (grid) Green else White)
+                    Icon(Icons.Outlined.GridOn, stringResource(R.string.content_rule_of_thirds),
+                        tint = if (grid) Green else White)
                 }
                 IconButton({ sheet = "clipping" }) {
-                    Icon(Icons.Outlined.Contrast, "曝光警告", tint = if (shadow || highlight) Green else White)
+                    Icon(Icons.Outlined.Contrast, stringResource(R.string.sheet_clipping_title),
+                        tint = if (shadow || highlight) Green else White)
                 }
                 IconButton({ if (other == null) sheet = "compare" else comparison = null }, enabled = photos.size > 1) {
-                    Icon(Icons.Outlined.Compare, "照片对比", tint = if (other != null) Green else LocalContentColor.current)
+                    Icon(Icons.Outlined.Compare, stringResource(R.string.content_compare_photos),
+                        tint = if (other != null) Green else LocalContentColor.current)
                 }
             }
         }
@@ -202,19 +210,20 @@ private fun DrawScope.drawFrame(
         Column(Modifier.fillMaxWidth().padding(horizontal = 19.dp).navigationBarsPadding().padding(bottom = 24.dp)) {
             when (sheet) {
                 "rating" -> {
-                    Text("星级评分", fontSize = 19.sp)
+                    Text(stringResource(R.string.sheet_rating_title), fontSize = 19.sp)
                     Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                         for (i in 1..5) IconButton({
                             vm.rate(photo, if (photo.stars == i) 0 else i)
                             sheet = ""
                         }) {
                             Icon(if (i <= photo.stars) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                "$i 星", Modifier.size(34.dp), tint = if (i <= photo.stars) Amber else Muted)
+                                pluralStringResource(R.plurals.content_rating_stars, i, i), Modifier.size(34.dp),
+                                tint = if (i <= photo.stars) Amber else Muted)
                         }
                     }
                 }
                 "data" -> {
-                    Text("照片信息", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                    Text(stringResource(R.string.sheet_photo_info_title), fontWeight = FontWeight.Bold, fontSize = 19.sp)
                     val details = remember(frame, photo) { metadata(frame, photo) }
                     SelectionContainer {
                         Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 14.dp)) {
@@ -228,13 +237,13 @@ private fun DrawScope.drawFrame(
                     }
                 }
                 "clipping" -> {
-                    Text("曝光警告", fontSize = 19.sp)
-                    SwitchRow("高光溢出 · 红色", highlight) { highlight = it }
-                    SwitchRow("阴影剪切 · 蓝色", shadow) { shadow = it }
-                    Text("基于显示预览的 RGB 采样，仅供参考。任一通道 ≥ 254 标记高光，全部通道 ≤ 3 标记阴影。", fontSize = 13.sp, color = Muted)
+                    Text(stringResource(R.string.sheet_clipping_title), fontSize = 19.sp)
+                    SwitchRow(stringResource(R.string.clipping_highlights), highlight) { highlight = it }
+                    SwitchRow(stringResource(R.string.clipping_shadows), shadow) { shadow = it }
+                    Text(stringResource(R.string.clipping_note), fontSize = 13.sp, color = Muted)
                 }
                 "compare" -> {
-                    Text("选择对比照片", fontSize = 19.sp)
+                    Text(stringResource(R.string.sheet_choose_compare), fontSize = 19.sp)
                     LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.heightIn(max = 420.dp).padding(top = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         items(photos.filterNot { it.sha256 == photo.sha256 }, key = { it.sha256 }) { candidate ->
@@ -273,8 +282,8 @@ private data class Preview(val frame: Frame?, val loading: Boolean)
             if (preview.loading) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
             else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Outlined.HideImage, null, tint = Dim)
-                Text("无法显示预览", Modifier.padding(top = 8.dp), color = Muted)
-                Text("请检查原图位置或手机格式支持", fontSize = 12.sp, color = Muted)
+                Text(stringResource(R.string.preview_unavailable_title), Modifier.padding(top = 8.dp), color = Muted)
+                Text(stringResource(R.string.preview_unavailable_hint), fontSize = 12.sp, color = Muted)
             }
         }
         return
@@ -308,9 +317,10 @@ private data class Preview(val frame: Frame?, val loading: Boolean)
             }
         }
     }
+    val previewDescription = stringResource(R.string.content_photo_preview)
     Canvas(modifier.onSizeChanged { viewport = it }.clipToBounds()
         .semantics {
-            contentDescription = "照片预览"
+            contentDescription = previewDescription
             stateDescription = "${(fit * zoom * 100).roundToInt()}%"
         }
         .pointerInput(photo.sha256, viewport, fit) {

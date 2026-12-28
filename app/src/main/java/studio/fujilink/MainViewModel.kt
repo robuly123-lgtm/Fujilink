@@ -60,7 +60,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun import(keys: Set<String>) = hub.send(Command.Import(keys))
     fun retry(task: TransferTask) {
         if (link.value.camera?.identity != task.remote.camera || !link.value.connected)
-            hub.notice.value = "请先连接原相机再重试"
+            hub.notice.value = app.getString(R.string.notice_connect_original_camera)
         else hub.send(Command.Retry(task.key))
     }
     fun dismiss(task: TransferTask) {
@@ -68,7 +68,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
         val current = link.value
         if (current.connected && current.camera?.identity == task.remote.camera)
             hub.send(Command.Dismiss(task.key, task.enqueued))
-        else if (current.busy) hub.notice.value = "连接状态变化中，请稍后重试"
+        else if (current.busy) hub.notice.value = app.getString(R.string.notice_state_changing)
         else viewModelScope.launch { app.dao.dismissFailed(task.key, task.enqueued) }
     }
     suspend fun thumb(photo: RemotePhoto) = hub.thumb(photo)
@@ -84,7 +84,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
                 val stream = app.contentResolver.openOutputStream(uri, "wt") ?: error("open")
                 stream.bufferedWriter().use { it.write(diagnostics.export(link.value)) }
             }.isSuccess
-            hub.notice.value = if (ok) "已导出脱敏日志" else "日志导出失败"
+            hub.notice.value = app.getString(if (ok) R.string.notice_exported else R.string.notice_export_failed)
         }
     }
 }

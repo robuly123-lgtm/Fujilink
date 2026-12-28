@@ -465,7 +465,9 @@ class PhotoStoreAndroidTest {
         val photo = copy(port, opts.copy(readBackSource = false)).photo
         assertEquals(1, port.reads)
         assertEquals("未启用源复读", photo.sourceCheck)
-        assertTrue(messages.single { "总计" in it }.contains("源复读 0 ms"))
+        val timingTemplate = context.getString(R.string.trace_reread_timing, 0L, 0L, 0L)
+        val timingPattern = Regex(timingTemplate.split("0").joinToString("\\d+") { Regex.escape(it) })
+        assertTrue(messages.any { timingPattern.matches(it) })
         assertTrue(messages.none { photo.original in it || photo.sha256 in it || folder in it })
     }
 
@@ -599,7 +601,7 @@ class PhotoStoreAndroidTest {
         val worker = launch(Dispatchers.IO) { TransferEngine(runtime, queue, port, {}, {}).run() }
         try {
             withTimeout(10_000) { runtime.hub.state.first { it.phase == Phase.READY } }
-            assertTrue(runtime.hub.notice.value.orEmpty().contains("缓存仅余 2"))
+            assertEquals(context.getString(R.string.notice_buffer_low_engine, 2), runtime.hub.notice.value)
             assertTrue(dao.tasks().first().isEmpty())
             current.value = original.copy(name = "FIRST.RAF")
             events.send(CameraEvent(Fuji.OBJECT_ADDED, 12345))

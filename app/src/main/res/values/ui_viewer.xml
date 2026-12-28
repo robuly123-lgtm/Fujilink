@@ -1,0 +1,24 @@
+<resources>
+    <string name="viewer_buffer_full">机身缓存已满，请停止拍摄</string>
+    <string name="viewer_buffer_low">机身缓存仅余 %1$d，请暂停拍摄</string>
+    <string name="action_close_preview">关闭预览</string>
+    <string name="viewer_compare_name">对比  %1$s</string>
+    <string name="action_favorite">收藏</string>
+    <string name="content_photo_options">照片参数</string>
+    <string name="sheet_rating_title">星级评分</string>
+    <string name="content_rgb_histogram">RGB 直方图</string>
+    <string name="content_rule_of_thirds">九宫格</string>
+    <string name="sheet_clipping_title">曝光警告</string>
+    <string name="content_compare_photos">照片对比</string>
+    <plurals name="content_rating_stars">
+        <item quantity="other">%1$d 星</item>
+    </plurals>
+    <string name="sheet_photo_info_title">照片信息</string>
+    <string name="clipping_highlights">高光溢出 · 红色</string>
+    <string name="clipping_shadows">阴影剪切 · 蓝色</string>
+    <string name="clipping_note">基于显示预览的 RGB 采样，仅供参考。任一通道 ≥ 254 标记高光，全部通道 ≤ 3 标记阴影。</string>
+    <string name="sheet_choose_compare">选择对比照片</string>
+    <string name="preview_unavailable_title">无法显示预览</string>
+    <string name="preview_unavailable_hint">请检查原图位置或手机格式支持</string>
+    <string name="content_photo_preview">照片预览</string>
+</resources>

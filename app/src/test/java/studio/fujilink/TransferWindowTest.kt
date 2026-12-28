@@ -2,6 +2,7 @@ package studio.fujilink
 
 import kotlinx.coroutines.*
 import org.junit.Assert.*
+import org.junit.BeforeClass
 import org.junit.Test
 import studio.fujilink.core.IntegrityError
 import studio.fujilink.core.asHex
@@ -14,6 +15,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class TransferWindowTest {
+    companion object {
+        @BeforeClass @JvmStatic fun localization() = TestText.install()
+    }
+
     private val block = 256 * 1024
 
     @Test(timeout = 15_000) fun nextReadOverlapsOrderedWritesWithoutReusingAnOwnedBuffer() = runBlocking {

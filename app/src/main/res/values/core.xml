@@ -1,0 +1,23 @@
+<resources>
+    <string name="mode_reader">读卡导入</string>
+    <string name="mode_tether">联机拍摄</string>
+    <string name="selection_new">仅连接后新拍</string>
+    <string name="selection_unseen">全部未导入</string>
+    <string name="selection_manual">手动选择</string>
+    <string name="filter_all">全部原图</string>
+    <string name="filter_jpeg">仅 JPEG</string>
+    <string name="filter_raf">仅 RAF</string>
+    <string name="filter_pair">JPEG + RAF</string>
+    <string name="filter_heif">仅 HEIF</string>
+    <string name="stage_preparing">等待相机写入</string>
+    <string name="stage_copying">传输中</string>
+    <string name="stage_disk">落盘校验</string>
+    <string name="stage_source">源文件复读校验</string>
+    <string name="stage_publishing">保存到相册</string>
+    <string name="stage_retry">准备重试</string>
+    <string name="error_no_space">手机剩余空间不足，请释放空间后继续</string>
+    <string name="error_access_denied">访问被拒绝，请检查 USB 授权或本地相册</string>
+    <string name="error_local_missing">无法读取本地文件，可能已移动或删除</string>
+    <string name="error_io">读取或写入失败，请检查数据线和手机空间</string>
+    <string name="error_unexpected">操作未完成（%1$s），请查看诊断</string>
+</resources>
