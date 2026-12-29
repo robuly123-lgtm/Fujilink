@@ -1,5 +1,21 @@
 # Changelog / 更新日志
 
+## 1.1.9 — 2026-12-29
+
+### 中文
+
+- USB 物理重新接入时始终重新检测并记录状态，不再沿用上次权限拒绝或错误后的忽略状态；从仅充电切回数据模式后，同一设备重新接入也能重新触发连接。
+- 断线和“未检测到相机”提示、应用内连接指南直接写明 X-T5 设置路径：`网络/USB 设置 → USB 供电/设置 → 电源关/通信开`。这适用于手机只显示充电、反复掉线的情况，同时提醒不要选择禁止数据传输的「电源开/通信关」。
+- 再次确认 Android 没有向第三方应用开放 USB 供电/数据角色切换或 OTG 开关；本版未修改相机固件、USB 供电参数或系统设置，只让应用在设备可用时可靠重连并给出正确操作。
+- 保留 1.1.8 的拍照后 `A001/A002/2019` 停止确认、取景退避及全部安全与无损传输规则。
+
+### English
+
+- A fresh physical USB attach now always runs discovery and records its state instead of reusing a previous denial or error dismissal. The same device reattaching after switching from charging-only back to data mode can reconnect.
+- Disconnect and “no camera detected” messages, plus the in-app guide, now name the X-T5 path: `Network/USB Setting → USB Power Supply/Comm Setting → POWER SUPPLY OFF/COMM ON`. This targets charging-only and repeated drop-offs, and warns against `POWER SUPPLY ON/COMM OFF`, which disables data.
+- Android does not expose USB power/data role switching or the OTG switch to third-party apps. This release does not modify camera firmware, USB power settings or system settings; it makes reconnection reliable when the device is offered and gives the right manual steps.
+- Preserves the 1.1.8 post-capture `A001/A002/2019` stop confirmation, live-view backoff and all safety/lossless transfer rules.
+
 ## 1.1.8 — 2026-12-29
 
 ### 中文

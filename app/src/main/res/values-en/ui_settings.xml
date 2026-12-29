@@ -16,7 +16,7 @@
     <string name="settings_compatible_ptp_detail">Enable after disconnecting if reads fail. Uses synchronous PTP and disables X-T5 reread prefetch.</string>
     <string name="settings_section_help">Help</string>
     <string name="settings_usb_diagnostics">USB diagnostics</string>
-    <string name="settings_footer">Fujilink 1.1.8  ·  Local storage only  ·  No network permission</string>
+    <string name="settings_footer">Fujilink 1.1.9  ·  Local storage only  ·  No network permission</string>
     <string name="settings_folder_title">Save folder</string>
     <string name="settings_folder_help">A subfolder under Pictures, grouped automatically by capture date.</string>
     <string name="settings_relative_folder">Relative folder</string>
@@ -32,8 +32,8 @@
     <string name="action_back">Back</string>
     <string name="guide_step1_title">Prepare phone and cable</string>
     <string name="guide_step1_body">No software or firmware changes are needed on the camera. Enable OTG on the phone and connect directly with a USB-C data cable up to 1 m long.</string>
-    <string name="guide_step2_title">Enable USB communication</string>
-    <string name="guide_step2_body">On the camera, open Network/USB Setting → USB Power/Comm. Setting and select Auto or Power Off/Comm On.</string>
+    <string name="guide_step2_title">Enable USB data and power</string>
+    <string name="guide_step2_body">On the camera, Network/USB Setting → USB Power Supply/Comm Setting: POWER SUPPLY OFF/COMM ON allows data without drawing power from the phone, though the camera battery drains faster. If the phone only shows charging, keeps dropping off, or Fujilink says no camera, select this option and check phone OTG, cable and camera battery. Turn the camera’s Auto Power Off off while tethering. Do not select POWER SUPPLY ON/COMM OFF; it disables data transfer.</string>
     <string name="guide_step3_title">Choose the camera connection mode</string>
     <string name="guide_step3_body">Monitor and capture transfer: select USB TETHER SHOOTING AUTO on the camera. Turn it off, connect the cable, then turn it on. Fujilink detects the camera; allow USB access and review the card risk. Do not use FIXED.\n\nImport existing photos: select USB CARD READER on the camera, then choose Card import under ⋯ → Connection in the app. Connect while the camera is on. Card mode has no live view and may prevent shooting.</string>
     <string name="guide_warning">Tethered capture may not write to the card. Test first and check both phone originals and the SD card. X-T5 tethered capture still needs real-camera verification.</string>

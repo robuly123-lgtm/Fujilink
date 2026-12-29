@@ -16,7 +16,7 @@
     <string name="settings_compatible_ptp_detail">读取异常时断开后启用。使用同步 PTP，关闭 X-T5 源复读预读。</string>
     <string name="settings_section_help">帮助</string>
     <string name="settings_usb_diagnostics">USB 诊断</string>
-    <string name="settings_footer">Fujilink 1.1.8  ·  仅本地存储  ·  无网络权限</string>
+    <string name="settings_footer">Fujilink 1.1.9  ·  仅本地存储  ·  无网络权限</string>
     <string name="settings_folder_title">保存目录</string>
     <string name="settings_folder_help">Pictures 文件夹下的子目录，按拍摄日期自动分组。</string>
     <string name="settings_relative_folder">相对目录</string>
@@ -32,8 +32,8 @@
     <string name="action_back">返回</string>
     <string name="guide_step1_title">准备手机和数据线</string>
     <string name="guide_step1_body">相机无需安装软件或刷机。手机开启 OTG，用 1 米内的 USB-C 数据线直连。</string>
-    <string name="guide_step2_title">启用 USB 通信</string>
-    <string name="guide_step2_body">机身「网络/USB 设置 → USB 电源/通讯设置」选「自动」或「电源关/通信开」。</string>
+    <string name="guide_step2_title">启用 USB 数据与供电</string>
+    <string name="guide_step2_body">机身「网络/USB 设置 → USB 供电/设置」建议选「电源关/通信开」：可交换数据且不从手机取电，机身耗电更快。若手机只显示充电、反复掉线或应用提示未检测到相机，改选此项并检查手机 OTG、线缆和机身电量；联机时可将自动关机设为关。不要选「电源开/通信关」，它禁止数据传输。</string>
     <string name="guide_step3_title">选择机身连接模式</string>
     <string name="guide_step3_body">监看和即拍即传：机身选「USB TETHER 自动拍摄」（AUTO）。关机插线再开机。打开 Fujilink 即自动检测，允许 USB 访问并确认写卡风险。不要用固定模式。\n\n导入已有照片：相机选「USB 读卡器」，应用在右上角「⋯ → 连接与传输」选「读卡导入」。开机后插线。读卡时无实时取景，可能不能拍摄。</string>
     <string name="guide_warning">联机可能不写卡。请先试拍，核对手机原图和存储卡。X-T5 联机效果仍待实机验证。</string>

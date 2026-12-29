@@ -44,10 +44,10 @@
     <string name="usb_close_unconfirmed">机身未确认结束取景或关闭会话，请检查机身状态和原图，勿直接拔线</string>
     <string name="usb_hint_read_interrupted">读取缓存变化时通信中断，重连后仅监听事件并扫描目录</string>
     <string name="usb_diag_detached">USB 已拔出 · 保留未完成队列</string>
-    <string name="usb_detached_keep_queue">相机已断开，队列已保留。请核对机身写卡状态和原图，写卡时勿取电池</string>
+    <string name="usb_detached_keep_queue">相机已断开，队列已保留。若手机只显示充电，请在机身「USB 供电/设置」选「电源关/通信开」并检查 OTG；再核对写卡与原图，勿取电池</string>
     <string name="usb_detached_check_cable">相机已断开，请检查数据线和机身电源</string>
     <string name="usb_diag_no_ptp_device">未枚举到 USB PTP 设备</string>
-    <string name="usb_no_camera_detected">手机未检测到相机。请检查 OTG、数据线和机身电源；若手机只显示充电，请检查 OTG 与机身 USB 供电设置</string>
+    <string name="usb_no_camera_detected">手机未检测到相机。若手机只显示充电，请在机身「网络/USB 设置 → USB 供电/设置」选「电源关/通信开」，并检查 OTG、数据线和机身电源</string>
     <string name="usb_no_host_support">手机未报告 USB Host 支持，请检查 OTG 功能和数据线</string>
     <string name="usb_video_interface_detected">检测到 USB 视频接口，监看请改选 USB TETHER 自动拍摄后重连</string>
     <string name="usb_no_ptp_for_xt5">未找到 PTP 接口。请在 X-T5 选择 USB TETHER 自动拍摄后重连</string>

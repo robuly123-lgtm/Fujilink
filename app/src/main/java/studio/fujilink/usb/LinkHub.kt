@@ -104,7 +104,9 @@ internal class LinkHub(private val app: Fujilink) {
                     }
                     if (usb.deviceName == dismissed) dismissed = null
                 }
-                UsbManager.ACTION_USB_DEVICE_ATTACHED -> if (usb.candidate()) discover()
+                // A fresh physical attach supersedes any previous denial/dismissal,
+                // including a role change back from charging-only mode.
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> if (usb.candidate()) discover(explicit = true)
             }
         }
     }

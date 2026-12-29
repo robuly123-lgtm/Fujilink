@@ -44,10 +44,10 @@
     <string name="usb_close_unconfirmed">Camera did not confirm ending live view or closing the session. Check camera state and originals; do not unplug.</string>
     <string name="usb_hint_read_interrupted">Communication interrupted while reading buffer changes. After reconnecting, only events and catalog scans are used.</string>
     <string name="usb_diag_detached">USB unplugged · Unfinished queue preserved</string>
-    <string name="usb_detached_keep_queue">Camera disconnected; queue preserved. Check camera card state and originals. Do not remove the battery while writing.</string>
+    <string name="usb_detached_keep_queue">Camera disconnected; queue preserved. If the phone only shows charging, select POWER SUPPLY OFF/COMM ON under the camera’s USB power setting and check OTG. Then check card writes and originals; do not remove the battery while writing.</string>
     <string name="usb_detached_check_cable">Camera disconnected. Check the cable and camera power.</string>
     <string name="usb_diag_no_ptp_device">No USB PTP device enumerated</string>
-    <string name="usb_no_camera_detected">No camera detected. Check OTG, the data cable and camera power. If the phone only shows charging, check OTG and the camera USB power setting.</string>
+    <string name="usb_no_camera_detected">No camera detected. If the phone only shows charging, select POWER SUPPLY OFF/COMM ON under the camera’s Network/USB Setting → USB Power Supply/Comm Setting, and check OTG, the data cable and camera power.</string>
     <string name="usb_no_host_support">This phone does not report USB Host support. Check OTG and the cable.</string>
     <string name="usb_video_interface_detected">USB video interface detected. For monitoring, switch the camera to USB TETHER SHOOTING AUTO and reconnect.</string>
     <string name="usb_no_ptp_for_xt5">No PTP interface found. Select USB TETHER SHOOTING AUTO on the X-T5 and reconnect.</string>
