@@ -16,7 +16,7 @@
     <string name="settings_compatible_ptp_detail">读取异常时断开后启用。使用同步 PTP，关闭 X-T5 源复读预读。</string>
     <string name="settings_section_help">帮助</string>
     <string name="settings_usb_diagnostics">USB 诊断</string>
-    <string name="settings_footer">Fujilink 1.1.7  ·  仅本地存储  ·  无网络权限</string>
+    <string name="settings_footer">Fujilink 1.1.8  ·  仅本地存储  ·  无网络权限</string>
     <string name="settings_folder_title">保存目录</string>
     <string name="settings_folder_help">Pictures 文件夹下的子目录，按拍摄日期自动分组。</string>
     <string name="settings_relative_folder">相对目录</string>

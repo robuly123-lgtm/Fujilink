@@ -1,5 +1,23 @@
 # Changelog / 更新日志
 
+## 1.1.8 — 2026-12-29
+
+### 中文
+
+- 根据新的 X-T5 诊断，拍照后结束取景返回 `0xA001`（相机当前未就绪，可能正在显示照片或回放）。现在将 `A001` 与 `A002`、忙状态一起作有限重试确认，不再因一次暂时拒绝锁住整次连接。
+- 若结束取景最终仍未确认，继续禁止开启新取景，但点「重试取景」会先确认旧取景已结束，确认成功后才重新启动。
+- 重新开启取景遇到暂时未就绪或拒绝时，在约 2.5 秒窗口内间隔重试，减少拍照或图像回看结束后的误报。
+- 手机未检测到相机时补充 OTG、USB 供电设置提示。应用无法改变 Android 或机身的 USB 供电/数据角色；若手机只显示充电，请检查机身 USB 供电设置、OTG 与线缆。
+- 保留默认只读、逐次清理授权、无损双校验及拍照不中断原图传输。
+
+### English
+
+- A new X-T5 report showed `0xA001` while ending live view after a shot (camera not ready, possibly displaying a photo or playback). `A001` is now retried with the same bounded confirmation as `A002` and busy responses, instead of locking the session after one temporary refusal.
+- If ending live view is still unconfirmed, starting a new preview remains blocked. Tapping Retry live view first confirms the previous stop and only starts again after confirmation succeeds.
+- Temporary not-ready or refusal responses when starting live view are retried at intervals within the existing 2.5-second window, reducing false errors after a shot or image review.
+- Added clearer OTG and camera USB power-setting guidance when no camera is detected. The app cannot change the USB power/data role of Android or the camera. If the phone only shows charging, check the camera USB power setting, OTG and cable.
+- Preserves read-only defaults, per-connection cleanup consent, lossless dual verification and original transfers during photo capture.
+
 ## 1.1.7 — 2026-12-29
 
 ### 中文

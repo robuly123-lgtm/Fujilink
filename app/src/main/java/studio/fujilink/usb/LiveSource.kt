@@ -40,7 +40,7 @@ internal class LiveMonitor(
             failed = true
             unresolved = true
             trace(e.detail)
-            publish(LiveFeed(issue = tr(R.string.live_stop_unconfirmed), retryable = false))
+            publish(LiveFeed(issue = tr(R.string.live_stop_unconfirmed), retryable = true))
         }
     }
 
@@ -61,10 +61,26 @@ internal class LiveMonitor(
     }
 
     fun tick(now: Long, visible: Boolean, attempt: Int): Boolean {
-        if (unresolved) return false
-        if (attempt != retry) {
+        val retryRequested = attempt != retry
+        if (retryRequested) {
             retry = attempt
             failed = false
+        }
+        if (unresolved) {
+            // User retry first confirms the previous stop. No new capture is started
+            // unless the camera accepts that termination.
+            if (!retryRequested) return false
+            try { source?.stop() } catch (e: PtpRefused) {
+                failed = true
+                trace(e.detail)
+                publish(LiveFeed(issue = tr(R.string.live_stop_unconfirmed), retryable = true))
+                return false
+            }
+            unresolved = false
+            failed = false
+            running = false
+            previous = null
+            publish(LiveFeed())
         }
         if (!visible || source == null) {
             suspendPreview()
@@ -96,9 +112,11 @@ internal class LiveMonitor(
         } catch (e: TransportLost) {
             throw e
         } catch (e: LinkError) {
-            // The body may still be processing the shot when OpenCapture resumes.
-            // Yield to still events between attempts; never retry a denied operation.
-            if (e is PtpRefused && e.operation == 0x101c && e.response == 0x2019 && now < deadline) {
+            // The body may still be processing the shot or showing image review when
+            // OpenCapture resumes. Yield to still events between short retries; stop
+            // retrying at the existing deadline and never retry access denials.
+            if (e is PtpRefused && e.operation == 0x101c &&
+                e.response in listOf(0x2019, 0xa001, 0xa002) && now < deadline) {
                 next = minOf(deadline, now + 250)
                 return true
             }

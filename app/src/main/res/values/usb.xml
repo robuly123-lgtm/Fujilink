@@ -47,7 +47,7 @@
     <string name="usb_detached_keep_queue">相机已断开，队列已保留。请核对机身写卡状态和原图，写卡时勿取电池</string>
     <string name="usb_detached_check_cable">相机已断开，请检查数据线和机身电源</string>
     <string name="usb_diag_no_ptp_device">未枚举到 USB PTP 设备</string>
-    <string name="usb_no_camera_detected">手机未检测到相机，请检查 OTG、数据线和机身电源</string>
+    <string name="usb_no_camera_detected">手机未检测到相机。请检查 OTG、数据线和机身电源；若手机只显示充电，请检查 OTG 与机身 USB 供电设置</string>
     <string name="usb_no_host_support">手机未报告 USB Host 支持，请检查 OTG 功能和数据线</string>
     <string name="usb_video_interface_detected">检测到 USB 视频接口，监看请改选 USB TETHER 自动拍摄后重连</string>
     <string name="usb_no_ptp_for_xt5">未找到 PTP 接口。请在 X-T5 选择 USB TETHER 自动拍摄后重连</string>
@@ -66,7 +66,7 @@
     <string name="usb_session_closed_message">会话已关闭。请核对原图，先关相机再拔线</string>
     <string name="usb_extra_connect_advice">%1$s 请检查数据线、OTG 和机身电源</string>
     <string name="usb_connect_camera_first">请先连接相机</string>
-    <string name="live_stop_unconfirmed">机身未确认结束取景，请核对原图后安全重连</string>
+    <string name="live_stop_unconfirmed">机身未确认结束取景。请核对原图并轻按机身快门返回拍摄界面，再点「重试取景」；仍无法确认时安全重连</string>
     <string name="live_no_frame">机身未提供取景画面，请退出相机菜单或回放</string>
     <string name="live_stale_cleared">取景画面未刷新，已停止显示旧画面</string>
     <string name="live_stale_readonly">取景未刷新：本次没有可用的临时预览清理（未授权或机身拒绝），部分机身只返回首帧。需要连续取景时请安全重连，并单独勾选该次授权</string>
@@ -94,7 +94,7 @@
     <string name="ptp_refused_access">相机拒绝访问</string>
     <string name="ptp_refused_busy">相机忙</string>
     <string name="ptp_refused_occupied">会话已被占用</string>
-    <string name="ptp_refused_menu">请退出菜单或回放，轻按机身快门返回拍摄</string>
+    <string name="ptp_refused_menu">相机当前未就绪，可能正在显示照片、菜单或回放；请返回拍摄界面后重试</string>
     <string name="ptp_refused_switch">相机暂时拒绝此操作，请稍后重试</string>
     <string name="ptp_refused_unaccepted">相机未接受请求</string>
     <string name="ptp_session_interrupted">PTP 会话已中断</string>
@@ -112,7 +112,6 @@
     <string name="ptp_trace_prefetch">GetObject 0x1009 · 源复读预读 4 × 16 KiB</string>
     <string name="ptp_trace_live_readonly">X-T5 · 只读取景，不清理预览对象</string>
     <string name="live_state_changed">机身取景状态已变化，请检查连接</string>
-    <string name="live_start_refused">机身拒绝开启取景：请退出相机菜单或回放、轻按机身快门返回拍摄界面后重试</string>
     <string name="ptp_trace_live_requested">X-T5 · 已请求实时取景</string>
     <string name="ptp_trace_live_cleanup_allowed">X-T5 · 本次已允许清除取景临时预览 0x80000001</string>
     <string name="ptp_trace_live_first_frame">X-T5 · 已收到首帧取景 · %1$d 字节</string>

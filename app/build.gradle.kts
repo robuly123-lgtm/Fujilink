@@ -20,8 +20,8 @@ android {
         applicationId = "studio.fujilink"
         minSdk = 29
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.1.7"
+        versionCode = 10
+        versionName = "1.1.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     if (signingFile.isFile) signingConfigs.create("localRelease") {

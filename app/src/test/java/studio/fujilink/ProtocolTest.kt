@@ -357,22 +357,39 @@ class ProtocolTest {
     }
 
     @Test fun transientStopRefusalRetriesSameCaptureAndAllowsNextStart() {
-        val wire = Packets()
-        wire.received.addAll(listOf(ok(0), ok(1)))
-        wire.frame(2)
-        wire.received.add(ok(4))
-        wire.received.addAll(listOf(header(3, 0xa002, 5), ok(6), ok(7)))
-        val pauses = mutableListOf<Long>()
-        val pipe = PtpPipe(wire, Consent(monitor = true, previewCleanup = true), pause = pauses::add) {}
-        pipe.open()
-        val source = pipe.xt5Viewfinder(XT5_TETHER_PID, device, camera)!!
-        assertArrayEquals(jpeg, source.read())
-        source.stop()
-        assertEquals(listOf(100L), pauses)
-        val stops = wire.sent.filter { little(it).getShort(6).toInt() == 0x1018 }
-        assertEquals(2, stops.size)
-        assertTrue(stops.all { little(it).getInt(12) == 1 })
-        assertTrue(pipe.close())
+        for (code in listOf(0xa001, 0xa002, 0x2019)) {
+            val wire = Packets()
+            wire.received.addAll(listOf(ok(0), ok(1)))
+            wire.frame(2)
+            wire.received.add(ok(4))
+            wire.received.addAll(listOf(header(3, code, 5), ok(6), ok(7)))
+            val pauses = mutableListOf<Long>()
+            val pipe = PtpPipe(wire, Consent(monitor = true, previewCleanup = true), pause = pauses::add) {}
+            pipe.open()
+            val source = pipe.xt5Viewfinder(XT5_TETHER_PID, device, camera)!!
+            assertArrayEquals(jpeg, source.read())
+            source.stop()
+            assertEquals("response $code", listOf(100L), pauses)
+            val stops = wire.sent.filter { little(it).getShort(6).toInt() == 0x1018 }
+            assertEquals("response $code", 2, stops.size)
+            assertTrue("response $code", stops.all { little(it).getInt(12) == 1 })
+            assertTrue("response $code", pipe.close())
+        }
+    }
+
+    @Test fun refusedPreviewStartStaysATransientPtpRefusalWithoutOwnedStop() {
+        for (code in listOf(0xa001, 0xa002, 0x2019, 0x200f)) {
+            val wire = Packets()
+            wire.received.addAll(listOf(ok(0), header(3, code, 1), ok(2)))
+            val pipe = PtpPipe(wire, Consent(monitor = true, previewCleanup = true)) {}
+            pipe.open()
+            val source = pipe.xt5Viewfinder(XT5_TETHER_PID, device, camera)!!
+            val failure = assertThrows(PtpRefused::class.java) { source.read() }
+            assertEquals(0x101c, failure.operation)
+            assertEquals(code, failure.response)
+            assertTrue(wire.sent.none { little(it).getShort(6).toInt() == 0x1018 })
+            assertTrue(pipe.close())
+        }
     }
 
     @Test fun unconfirmedStopBlocksRestartAndDoesNotClaimSessionClosed() {
@@ -574,33 +591,68 @@ class ProtocolTest {
     }
 
     @Test fun busyOpenCaptureYieldsAndRecoversButNeverLoopsOrRetriesDenial() {
-        var reads = 0
-        var refusal: Int? = 0x2019
+        for (code in listOf(0x2019, 0xa001, 0xa002)) {
+            var reads = 0
+            var refusal: Int? = code
+            val states = mutableListOf<LiveFeed>()
+            val monitor = LiveMonitor(object : LiveSource {
+                override fun read(): ByteArray {
+                    reads++
+                    refusal?.let { throw PtpRefused(0x101c, it) }
+                    return byteArrayOf(1)
+                }
+                override fun stop() {}
+            }, states::add) {}
+            assertTrue(monitor.tick(0, true, 0))
+            assertTrue(monitor.tick(249, true, 0))
+            assertEquals("start $code", 1, reads)
+            refusal = null
+            assertTrue(monitor.tick(250, true, 0))
+            assertNotNull("start $code", states.last().jpeg)
+            monitor.suspendPreview()
+            refusal = code
+            assertTrue(monitor.tick(300, true, 0))
+            assertFalse("deadline $code", monitor.tick(2800, true, 0))
+            assertNotNull("deadline $code", states.last().issue)
+            assertFalse(monitor.tick(3000, true, 0))
+            refusal = 0x200f
+            assertFalse(monitor.tick(3100, true, 1))
+            assertFalse(monitor.tick(3400, true, 1))
+            assertEquals("denial $code", 5, reads)
+        }
+    }
+
+    @Test fun failedStopNeedsStopConfirmationOnRetryBeforeStartingPreview() {
         val states = mutableListOf<LiveFeed>()
+        var allowStop = false
+        var reads = 0
+        var stops = 0
         val monitor = LiveMonitor(object : LiveSource {
             override fun read(): ByteArray {
                 reads++
-                refusal?.let { throw PtpRefused(0x101c, it) }
                 return byteArrayOf(1)
             }
-            override fun stop() {}
+            override fun stop() {
+                stops++
+                if (!allowStop) throw PtpRefused(0x1018, 0xa001)
+            }
         }, states::add) {}
         assertTrue(monitor.tick(0, true, 0))
-        assertTrue(monitor.tick(249, true, 0))
-        assertEquals(1, reads)
-        refusal = null
-        assertTrue(monitor.tick(250, true, 0))
         assertNotNull(states.last().jpeg)
-        monitor.suspendPreview()
-        refusal = 0x2019
-        assertTrue(monitor.tick(300, true, 0))
-        assertFalse(monitor.tick(2800, true, 0))
-        assertNotNull(states.last().issue)
-        assertFalse(monitor.tick(3000, true, 0))
-        refusal = 0x200f
-        assertFalse(monitor.tick(3100, true, 1))
-        assertFalse(monitor.tick(3400, true, 1))
-        assertEquals(5, reads)
+        assertFalse(monitor.tick(2600, true, 0))
+        assertTrue(states.last().retryable)
+        assertTrue(states.last().issue!!.contains("未确认"))
+        assertFalse(monitor.tick(2700, true, 0))
+        assertEquals(1, stops)
+        assertFalse(monitor.tick(2800, true, 1))
+        assertEquals(2, stops)
+        assertEquals(2, reads)
+        allowStop = true
+        assertTrue(monitor.tick(2900, true, 2))
+        assertEquals(3, stops)
+        assertEquals(3, reads)
+        assertNotNull(states.last().jpeg)
+        assertNull(states.last().issue)
     }
 
     @Test fun cleanupEnabledPreviewKeepsGenericStaleMessage() {
@@ -618,14 +670,19 @@ class ProtocolTest {
 
     @Test fun noFramesAndUnconfirmedStopCannotStartAnotherPreview() {
         val states = mutableListOf<LiveFeed>()
+        var reads = 0
+        var stops = 0
         val monitor = LiveMonitor(object : LiveSource {
-            override fun read(): ByteArray? = null
-            override fun stop() { throw PtpRefused(0x1018, 0x200f) }
+            override fun read(): ByteArray? { reads++; return null }
+            override fun stop() { stops++; throw PtpRefused(0x1018, 0x200f) }
         }, states::add) {}
         assertTrue(monitor.tick(0, true, 0))
         assertFalse(monitor.tick(2500, true, 0))
         assertTrue(states.any { it.issue?.contains("未提供") == true })
-        assertFalse(states.last().retryable)
+        assertTrue(states.last().retryable)
         assertFalse(monitor.tick(3600, true, 1))
+        assertEquals(2, reads)
+        assertEquals(2, stops)
+        assertTrue(states.last().retryable)
     }
 }

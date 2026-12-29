@@ -168,11 +168,9 @@ internal class PtpPipe(
                 if (previewTransaction == null) {
                     previousReleased = false
                     val id = command(START_PREVIEW, intArrayOf(0, 0))
-                    try { response(START_PREVIEW, id) } catch (e: PtpRefused) {
-                        if (e.response == 0xa002)
-                            throw LinkError(tr(R.string.live_start_refused))
-                        throw e
-                    }
+                    // A refusal leaves no preview to stop. Let LiveMonitor retry A001/A002/2019
+                    // briefly; the camera can be in image review or still writing a shot.
+                    response(START_PREVIEW, id)
                     previewTransaction = id
                     trace(tr(R.string.ptp_trace_live_requested))
                 }
@@ -246,9 +244,10 @@ internal class PtpPipe(
                 return
             } catch (e: PtpRefused) {
                 last = e
-                // RefusedRightNow/DeviceBusy during a shot does not prove the capture ended.
-                // Reuse the original start transaction and never start another capture here.
-                if (e.response != 0x2019 && e.response != 0xa002) break
+                // NotReady/RefusedRightNow/DeviceBusy during a shot or image review does
+                // not prove the capture ended. Reuse the original start transaction and
+                // never start another capture here.
+                if (e.response != 0x2019 && e.response != 0xa001 && e.response != 0xa002) break
             }
         }
         if (last != null) throw last
