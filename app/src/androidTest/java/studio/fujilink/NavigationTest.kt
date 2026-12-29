@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.SystemClock
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.exifinterface.media.ExifInterface
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.net.toUri
@@ -266,6 +268,90 @@ class NavigationTest {
             states.value = LinkState(Phase.CONFIRM)
             cleanup.performScrollTo().assertIsOff()
         } finally { states.value = LinkState() }
+    }
+
+    @Test fun viewfinderSettingTurnsConsentIntoPhotosOnlyWithoutCleanup() {
+        val app = compose.activity.application as Fujilink
+        val original = app.prefs.state.value
+        try {
+            app.prefs.edit { it.copy(useViewfinder = true) }
+            hub.state.value = LinkState()
+            compose.onNodeWithContentDescription(s(R.string.action_more_tools)).performClick()
+            compose.onNodeWithText(s(R.string.tab_settings)).performScrollTo().performClick()
+            val toggle = compose.onNodeWithText(s(R.string.settings_use_viewfinder)).performScrollTo().assertIsDisplayed()
+            toggle.assertIsOn().performClick()
+            compose.waitForIdle()
+            assertFalse(app.prefs.state.value.useViewfinder)
+            toggle.assertIsOff()
+            compose.onNodeWithText(s(R.string.settings_viewfinder_disabled_detail)).performScrollTo().assertIsDisplayed()
+            hub.state.value = LinkState(Phase.CONFIRM)
+            compose.onNodeWithText(s(R.string.risk_viewfinder_off)).assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.risk_collect_only)).assertIsEnabled()
+            compose.onNodeWithText(s(R.string.risk_request_live)).assertDoesNotExist()
+            compose.onNodeWithText(s(R.string.risk_preview_cleanup)).assertDoesNotExist()
+            compose.onNodeWithText(s(R.string.action_cancel)).performClick()
+            compose.waitForIdle()
+            toggle.performScrollTo().assertIsOff().performClick()
+            compose.waitForIdle()
+            assertTrue(app.prefs.state.value.useViewfinder)
+            toggle.assertIsOn()
+        } finally {
+            app.prefs.edit { original }
+            hub.state.value = LinkState()
+        }
+    }
+
+    @Test fun viewfinderOffShowsLatestPhotoExposureAndOpensZoomableViewer() {
+        val app = compose.activity.application as Fujilink
+        val original = app.prefs.state.value
+        val file = File.createTempFile("exposure", ".jpg", compose.activity.cacheDir)
+        try {
+            app.prefs.edit { it.copy(useViewfinder = false, autoPreview = true) }
+            val image = Bitmap.createBitmap(2400, 1600, Bitmap.Config.ARGB_8888)
+            image.eraseColor(0xff335577.toInt())
+            file.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            image.recycle()
+            ExifInterface(file.absolutePath).apply {
+                setAttribute(ExifInterface.TAG_EXPOSURE_TIME, "0.004")
+                setAttribute(ExifInterface.TAG_F_NUMBER, "2.8")
+                setAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, "400")
+                saveAttributes()
+            }
+            val photo = Photo("exposure", file.toUri().toString(), "EXPOSURE.JPG", "EXPOSURE.JPG", "",
+                file.length(), 0, 0, 0, SOURCE_VERIFIED)
+            hub.state.value = LinkState(Phase.READY, sessionMode = Mode.TETHER, liveSupported = false)
+            hub.live.value = LiveFeed()
+            hub.received.value = ReceivedPhoto(photo, SystemClock.elapsedRealtime())
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithText("1/250 s").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("EXPOSURE.JPG").assertIsDisplayed()
+            compose.onNodeWithText("ƒ/2.8").assertIsDisplayed()
+            compose.onNodeWithText("ISO").assertIsDisplayed()
+            compose.onNodeWithText("400").assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.monitor_zoom_hint)).assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.status_obtaining_live)).assertDoesNotExist()
+            compose.onNodeWithText(s(R.string.live_view)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(s(R.string.live_review_description, "EXPOSURE.JPG")).performClick()
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithContentDescription(s(R.string.content_photo_preview)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("1/250 s").assertIsDisplayed()
+            compose.onNodeWithText("ƒ/2.8").assertIsDisplayed()
+            val zoom = compose.onNodeWithContentDescription(s(R.string.content_photo_preview))
+            zoom.performTouchInput { doubleClick() }
+            zoom.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "100%"))
+            compose.onNodeWithContentDescription(s(R.string.action_close_preview)).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(s(R.string.monitor_zoom_hint)).assertIsDisplayed()
+        } finally {
+            hub.progress.value = null
+            hub.received.value = null
+            hub.live.value = LiveFeed()
+            hub.state.value = LinkState()
+            app.prefs.edit { original }
+            file.delete()
+        }
     }
 
     @Test fun closingNeverInvitesUnplugOrReconnectBeforeSessionEnds() {

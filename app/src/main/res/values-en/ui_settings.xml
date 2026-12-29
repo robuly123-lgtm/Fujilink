@@ -1,4 +1,8 @@
 <resources>
+    <string name="settings_section_viewfinder">Viewfinder</string>
+    <string name="settings_use_viewfinder">Use viewfinder (live view)</string>
+    <string name="settings_use_viewfinder_detail">Off: do not request live frames or send viewfinder start/stop/cleanup commands. After connecting and confirming, new originals still upload automatically; Monitor shows the latest photo with shutter, aperture and ISO. Tap to zoom. Disconnect to change.</string>
+    <string name="settings_viewfinder_disabled_detail">Off: receive new camera originals automatically without the viewfinder. The latest photo, shutter, aperture and ISO are shown; tap the image to zoom. Disconnect to turn it back on.</string>
     <string name="settings_section_transfer">Transfer  ·  %1$s</string>
     <string name="settings_import_range">Import range</string>
     <string name="settings_auto_formats">Auto transfer formats</string>
@@ -16,7 +20,7 @@
     <string name="settings_compatible_ptp_detail">Enable after disconnecting if reads fail. Uses synchronous PTP and disables X-T5 reread prefetch.</string>
     <string name="settings_section_help">Help</string>
     <string name="settings_usb_diagnostics">USB diagnostics</string>
-    <string name="settings_footer">Fujilink 1.1.10  ·  Local storage only  ·  No network permission</string>
+    <string name="settings_footer">Fujilink 1.2.0  ·  Local storage only  ·  No network permission</string>
     <string name="settings_folder_title">Save folder</string>
     <string name="settings_folder_help">A subfolder under Pictures, grouped automatically by capture date.</string>
     <string name="settings_relative_folder">Relative folder</string>

@@ -3,6 +3,7 @@
     <string name="live_decode_failed">手机无法解码机身取景画面</string>
     <string name="live_review_description">拍后预览：%1$s</string>
     <string name="live_original_saved_tap">原图已保存 · 轻点查看详情</string>
+    <string name="monitor_zoom_hint">已自动显示最新原图 · 轻点画面放大</string>
     <string name="live_view_description">X-T5 实时取景</string>
     <string name="live_hide_controls">隐藏操作</string>
     <string name="live_show_controls">显示操作</string>

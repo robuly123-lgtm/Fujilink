@@ -168,15 +168,28 @@ internal object PhotoDecoder {
     catch (_: Exception) { null }
 }
 
+internal data class ExposureInfo(val shutter: String?, val aperture: String?, val iso: String?)
+
+internal fun exposureInfo(frame: Frame?): ExposureInfo {
+    val e = frame?.exif
+    fun attr(tag: String) = e?.getAttribute(tag)?.trim()?.takeIf { it.isNotBlank() }
+    fun number(tag: String) = e?.getAttributeDouble(tag, Double.NaN)?.takeIf { it.isFinite() }
+    fun metric(value: Double) = String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
+    val shutter = number(ExifInterface.TAG_EXPOSURE_TIME)?.takeIf { it > 0 }?.let {
+        if (it < 0.4) "1/${(1 / it).roundToInt()} s" else "${metric(it)} s"
+    }
+    val aperture = number(ExifInterface.TAG_F_NUMBER)?.let { "ƒ/${metric(it)}" }
+    val iso = attr(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY) ?: attr("ISOSpeedRatings")
+    return ExposureInfo(shutter, aperture, iso)
+}
+
 internal fun metadata(frame: Frame?, photo: Photo): List<Pair<String, String>> {
     val e = frame?.exif
     fun attr(tag: String) = e?.getAttribute(tag)?.trim()?.takeIf { it.isNotBlank() }
     fun number(tag: String) = e?.getAttributeDouble(tag, Double.NaN)?.takeIf { it.isFinite() }
     fun metric(value: Double) = String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
     val notes = readFujiNotes(e?.getAttributeBytes(ExifInterface.TAG_MAKER_NOTE))
-    val speed = number(ExifInterface.TAG_EXPOSURE_TIME)?.takeIf { it > 0 }?.let {
-        if (it < 0.4) "1/${(1 / it).roundToInt()} s" else "${metric(it)} s"
-    }
+    val exposure = exposureInfo(frame)
     val wb = notes.balance ?: when (attr(ExifInterface.TAG_WHITE_BALANCE)) {
         "0" -> tr(R.string.preview_wb_auto)
         "1" -> tr(R.string.preview_wb_manual)
@@ -187,9 +200,9 @@ internal fun metadata(frame: Frame?, photo: Photo): List<Pair<String, String>> {
     return listOf(
         tr(R.string.meta_camera) to attr(ExifInterface.TAG_MODEL),
         tr(R.string.meta_lens) to attr(ExifInterface.TAG_LENS_MODEL),
-        tr(R.string.meta_shutter) to speed,
-        tr(R.string.meta_aperture) to number(ExifInterface.TAG_F_NUMBER)?.let { "ƒ/${metric(it)}" },
-        "ISO" to attr(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY),
+        tr(R.string.meta_shutter) to exposure.shutter,
+        tr(R.string.meta_aperture) to exposure.aperture,
+        "ISO" to exposure.iso,
         tr(R.string.meta_focal_length) to number(ExifInterface.TAG_FOCAL_LENGTH)?.let { "${metric(it)} mm" },
         tr(R.string.meta_exposure_compensation) to number(ExifInterface.TAG_EXPOSURE_BIAS_VALUE)?.let { "${metric(it)} EV" },
         tr(R.string.meta_white_balance) to wb,

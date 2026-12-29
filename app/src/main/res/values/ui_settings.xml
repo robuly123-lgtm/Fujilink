@@ -1,4 +1,8 @@
 <resources>
+    <string name="settings_section_viewfinder">取景器</string>
+    <string name="settings_use_viewfinder">使用取景器（实时取景）</string>
+    <string name="settings_use_viewfinder_detail">关闭后不请求实时画面，也不发送取景开始/停止或清理指令。连接并确认后，新拍原图仍自动上传；监看页直接显示最新照片和曝光三要素，轻点可放大。连接期间不可切换，断开后可改。</string>
+    <string name="settings_viewfinder_disabled_detail">已关闭：只自动接收机身新拍的原图，不用取景器。拍后显示最新照片、快门、光圈和 ISO，轻点画面可放大查看。断开后可重新开启。</string>
     <string name="settings_section_transfer">传输  ·  %1$s</string>
     <string name="settings_import_range">导入范围</string>
     <string name="settings_auto_formats">自动传输格式</string>
@@ -16,7 +20,7 @@
     <string name="settings_compatible_ptp_detail">读取异常时断开后启用。使用同步 PTP，关闭 X-T5 源复读预读。</string>
     <string name="settings_section_help">帮助</string>
     <string name="settings_usb_diagnostics">USB 诊断</string>
-    <string name="settings_footer">Fujilink 1.1.10  ·  仅本地存储  ·  无网络权限</string>
+    <string name="settings_footer">Fujilink 1.2.0  ·  仅本地存储  ·  无网络权限</string>
     <string name="settings_folder_title">保存目录</string>
     <string name="settings_folder_help">Pictures 文件夹下的子目录，按拍摄日期自动分组。</string>
     <string name="settings_relative_folder">相对目录</string>

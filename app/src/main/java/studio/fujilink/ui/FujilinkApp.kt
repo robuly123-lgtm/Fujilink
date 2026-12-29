@@ -43,6 +43,7 @@ private enum class Tab(@StringRes val titleRes: Int) {
         val newest by vm.newest.collectAsStateWithLifecycle()
         val count by vm.count.collectAsStateWithLifecycle()
         val latest by vm.latest.collectAsStateWithLifecycle()
+        val received by vm.received.collectAsStateWithLifecycle()
         val notice by vm.notice.collectAsStateWithLifecycle()
         val launch by vm.monitorLaunch.collectAsStateWithLifecycle()
         var tab by rememberSaveable(launch) { mutableStateOf(Tab.MONITOR) }
@@ -82,7 +83,8 @@ private enum class Tab(@StringRes val titleRes: Int) {
             if (viewing != null) {
                 val photos by vm.photos.collectAsStateWithLifecycle()
                 val hash = viewing!!
-                val available = if (photos.any { it.sha256 == hash }) photos else listOfNotNull(newest)
+                val available = if (photos.any { it.sha256 == hash }) photos
+                    else listOfNotNull(newest, received?.photo).distinctBy { it.sha256 }
                 if (available.isNotEmpty()) {
                     PhotoViewer(vm, available, hash, { viewing = it }) { viewing = null }
                 } else {
@@ -153,7 +155,7 @@ private enum class Tab(@StringRes val titleRes: Int) {
                 Snackbar(it, containerColor = Raised, contentColor = White, shape = ButtonShape)
             }
         }
-        if (link.phase == Phase.CONFIRM) key(link.usbName) { RiskDialog(vm) }
+        if (link.phase == Phase.CONFIRM) key(link.usbName) { RiskDialog(vm, settings.useViewfinder) }
         if (disconnect) {
             AlertDialog(onDismissRequest = { disconnect = false }, title = { Text(stringResource(R.string.disconnect_title)) },
                 text = { Text(stringResource(if (link.sessionMode == Mode.TETHER)
@@ -207,12 +209,12 @@ private enum class Tab(@StringRes val titleRes: Int) {
     }
 }
 
-@Composable private fun RiskDialog(vm: MainViewModel) {
+@Composable private fun RiskDialog(vm: MainViewModel, useViewfinder: Boolean) {
     var agreed by remember { mutableStateOf(false) }
     var mirror by remember { mutableStateOf(false) }
     var priority by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
-    var monitor by remember { mutableStateOf(true) }
+    var monitor by remember(useViewfinder) { mutableStateOf(useViewfinder) }
     var previewCleanup by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = vm::disconnect, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.padding(horizontal = 18.dp, vertical = 8.dp).widthIn(max = 640.dp).fillMaxWidth(),
@@ -225,7 +227,7 @@ private enum class Tab(@StringRes val titleRes: Int) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
                     Text(stringResource(R.string.risk_body),
                         color = White, fontSize = 15.sp, lineHeight = 21.sp)
-                    Text(stringResource(R.string.risk_default_readonly),
+                    Text(stringResource(if (useViewfinder) R.string.risk_default_readonly else R.string.risk_viewfinder_off),
                         Modifier.padding(top = 6.dp), color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
                     if (monitor) {
                         CheckLine(stringResource(R.string.risk_preview_cleanup), previewCleanup) { previewCleanup = it; agreed = false }
@@ -237,7 +239,7 @@ private enum class Tab(@StringRes val titleRes: Int) {
                         Icon(if (advanced) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
                     }
                     if (advanced || mirror || priority || !monitor) {
-                        CheckLine(stringResource(R.string.risk_request_live), monitor) { monitor = it; previewCleanup = false; agreed = false }
+                        if (useViewfinder) CheckLine(stringResource(R.string.risk_request_live), monitor) { monitor = it; previewCleanup = false; agreed = false }
                         Text(stringResource(R.string.risk_write_warning), fontSize = 12.sp, color = Amber)
                         CheckLine(stringResource(R.string.risk_request_raw_jpeg), mirror) { mirror = it; agreed = false }
                         CheckLine(stringResource(R.string.risk_request_camera_priority), priority) { priority = it; agreed = false }
@@ -251,7 +253,7 @@ private enum class Tab(@StringRes val titleRes: Int) {
                         shape = ButtonShape, colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Ink)) {
                         Text(stringResource(when {
                             mirror || priority -> R.string.risk_apply_connect
-                            monitor -> R.string.risk_start_monitor
+                            useViewfinder && monitor -> R.string.risk_start_monitor
                             else -> R.string.risk_collect_only
                         }))
                     }

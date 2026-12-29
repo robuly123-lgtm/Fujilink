@@ -37,6 +37,7 @@ data class Options(
     val tetherRule: Selection = Selection.NEW,
     val filter: Filter = Filter.ALL,
     val auto: Boolean = true,
+    val useViewfinder: Boolean = true,
     val autoPreview: Boolean = true,
     val vibrate: Boolean = false,
     val readBackSource: Boolean = true,

@@ -17,6 +17,7 @@ class Preferences(context: Context) {
             tetherRule = choice("tether", Selection.NEW),
             filter = choice("filter", Filter.ALL),
             auto = store.getBoolean("auto", true),
+            useViewfinder = store.getBoolean("viewfinder", true),
             autoPreview = store.getBoolean("preview", true),
             vibrate = store.getBoolean("vibrate", false),
             readBackSource = store.getBoolean("readBack", true),
@@ -32,6 +33,7 @@ class Preferences(context: Context) {
         store.edit().putString("mode", next.mode.name)
             .putString("reader", next.readerRule.name).putString("tether", next.tetherRule.name)
             .putString("filter", next.filter.name).putBoolean("auto", next.auto)
+            .putBoolean("viewfinder", next.useViewfinder)
             .putBoolean("preview", next.autoPreview).putBoolean("vibrate", next.vibrate)
             .putBoolean("readBack", next.readBackSource).putString("folder", next.folder)
             .putBoolean("ptp", next.forcePtp).apply()

@@ -50,6 +50,13 @@ import studio.fujilink.core.*
     var editing by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         TwoColumns({
+            Section(stringResource(R.string.settings_section_viewfinder))
+            PanelBox {
+                SwitchRow(stringResource(R.string.settings_use_viewfinder), opts.useViewfinder,
+                    enabled = !link.connected && !link.busy,
+                    detail = stringResource(if (opts.useViewfinder) R.string.settings_use_viewfinder_detail
+                        else R.string.settings_viewfinder_disabled_detail)) { b -> vm.edit { it.copy(useViewfinder = b) } }
+            }
             Section(stringResource(R.string.settings_section_transfer, stringResource(opts.mode.titleRes)))
             PanelBox {
                 Item(stringResource(R.string.settings_import_range), stringResource(opts.rule.titleRes)) { editing = "range" }

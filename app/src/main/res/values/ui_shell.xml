@@ -20,6 +20,7 @@
     <string name="risk_title">联机可能不写卡</string>
     <string name="risk_body">机身请选择 USB TETHER 自动拍摄（AUTO），勿用固定模式。照片仅存于缓存时，断线、关机或缓存满会丢片。</string>
     <string name="risk_default_readonly">联机成功后默认自动监看，只读取景。传原图时暂停取景，完成后自动恢复。先试拍并核对存储卡。</string>
+    <string name="risk_viewfinder_off">软件设置中已关闭取景器：本次不请求实时取景，只自动接收机身新拍的原图，并在监看页显示最新照片和曝光三要素。先试拍并核对存储卡。</string>
     <string name="risk_preview_cleanup">连续取景：允许清除本次临时预览</string>
     <string name="risk_preview_cleanup_note">仅清除 X-T5 取景区的 0x80000001，不删除原图。未勾选时部分机身只返回首帧。</string>
     <string name="risk_options_collapse">收起 X-T5 选项</string>

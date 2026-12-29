@@ -3,6 +3,7 @@
     <string name="live_decode_failed">This phone cannot decode the camera live view</string>
     <string name="live_review_description">Capture preview: %1$s</string>
     <string name="live_original_saved_tap">Original saved · Tap for details</string>
+    <string name="monitor_zoom_hint">Latest original shown · Tap image to zoom</string>
     <string name="live_view_description">X-T5 live view</string>
     <string name="live_hide_controls">Hide controls</string>
     <string name="live_show_controls">Show controls</string>

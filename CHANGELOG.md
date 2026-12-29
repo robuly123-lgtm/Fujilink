@@ -1,5 +1,21 @@
 # Changelog / 更新日志
 
+## 1.2.0 — 2026-12-29
+
+### 中文
+
+- 新增「软件设置 → 取景器 → 使用取景器（实时取景）」菜单开关，默认开启。断开连接后可切换；关闭后本次连接不发送任何取景开始、结束或临时预览清理请求，不依赖实时取景是否可用。
+- 不用取景器仍使用 USB TETHER 自动传输：每张新拍的 JPEG/RAF 等原图继续按既有设置自动上传、核对长度/SHA-256、落盘与源文件复读。校验完成后，监看页直接显示最新原图、文件名及曝光三要素（快门、光圈、ISO）。
+- 轻点监看页原图打开可缩放查看器，支持双指、双击到 100% 与平移，并在查看器显示同一组曝光参数。尚未收到新照片时显示等待机身快门提示。
+- 关闭取景器时，联机确认框显示“仅收照片”，不显示取景临时预览清理选项；写卡风险和自动传输规则仍需确认。原图无损写入、双格式/双卡、持久队列、去重、安全断开和全部权限边界不变。无新增权限、网络、账号、Root 或固件/供电改动。
+
+### English
+
+- Added Settings → Viewfinder → Use viewfinder (live view), enabled by default. Change it while disconnected. When off, the connection sends no live-view start, stop or temporary preview cleanup requests and does not depend on live view being available.
+- Photos-only operation still uses USB TETHER automatic transfer: each new JPEG/RAF original is uploaded with the existing automatic rules, length/SHA-256 checks, durable save and source reread. After verification, Monitor shows the latest original, its filename, and the exposure triangle (shutter, aperture, ISO).
+- Tap the photo on Monitor to open the zoomable viewer. Pinch or double-tap to 100%, pan, and see the same exposure values in the viewer. Before a photo arrives, Monitor prompts you to use the camera shutter.
+- With viewfinder off, the connection dialog says Photos only and omits preview-cleanup consent; card-write risk and automatic-transfer rules still apply. Lossless original saving, formats/dual cards, durable queue, deduplication, safe disconnect and all permission boundaries are unchanged. No new permissions, network, accounts, root or firmware/power changes.
+
 ## 1.1.10 — 2026-12-29
 
 ### 中文

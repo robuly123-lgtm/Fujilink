@@ -80,6 +80,25 @@ private fun DrawScope.drawFrame(
     }
 }
 
+@Composable private fun ExposureMetric(label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Muted, fontSize = 11.sp)
+        Text(value, Modifier.padding(start = 4.dp), color = White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable internal fun ExposureStrip(frame: Frame?, modifier: Modifier = Modifier, vertical: Boolean = false) {
+    val info = remember(frame) { exposureInfo(frame) }
+    val shutter = stringResource(R.string.meta_shutter)
+    val aperture = stringResource(R.string.meta_aperture)
+    val items = listOf(shutter to (info.shutter ?: "—"), aperture to (info.aperture ?: "—"), "ISO" to (info.iso ?: "—"))
+    if (vertical) Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        items.forEach { (label, value) -> ExposureMetric(label, value) }
+    } else Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        items.forEach { (label, value) -> ExposureMetric(label, value) }
+    }
+}
+
 @Composable internal fun ImmersiveBars() {
     val view = LocalView.current
     val window = LocalActivity.current?.window ?: return
@@ -153,6 +172,10 @@ private fun DrawScope.drawFrame(
         }
         if (histogram) analysis?.let {
             Histogram(it, Modifier.align(Alignment.TopEnd).padding(top = if (controls) 70.dp else 14.dp, end = 14.dp))
+        }
+        frame?.let {
+            ExposureStrip(it, Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = if (controls) 70.dp else 14.dp)
+                .clip(ButtonShape).background(Color.Black.copy(.72f)).padding(horizontal = 10.dp, vertical = 6.dp))
         }
         val slots = link.camera?.bufferFree
         if (link.connected && link.sessionMode == Mode.TETHER && slots != null && slots <= 2) {

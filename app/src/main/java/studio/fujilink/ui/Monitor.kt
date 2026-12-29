@@ -241,11 +241,18 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     }
     val panel = if (split) strip.fillMaxHeight().padding(top = 108.dp)
         else strip.heightIn(max = panelHeight).padding(horizontal = 18.dp)
-    Column(Modifier.align(Alignment.BottomEnd).then(panel).verticalScroll(rememberScrollState())
+    Column(Modifier.align(Alignment.BottomEnd).then(panel).verticalScroll(remember { ScrollState(0) })
         .padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        if (photo != null) Text(photo.original, fontSize = 13.sp, color = White, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { preview(photo.sha256) })
+        if (photo != null) {
+            Text(photo.original, fontSize = 13.sp, color = White, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { preview(photo.sha256) })
+            Column(Modifier.fillMaxWidth().clip(ButtonShape).background(Raised)
+                .clickable { preview(photo.sha256) }.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                ExposureStrip(frame, Modifier.fillMaxWidth(), vertical = true)
+            }
+            Text(stringResource(R.string.monitor_zoom_hint), color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center)
+        }
         if (photo?.sourceIncomplete() == true)
             Text(localizedSourceCheck(photo.sourceCheck), fontSize = 12.sp, color = Amber, textAlign = TextAlign.Center)
         if (tether && camera != null) CameraWarning(camera)
