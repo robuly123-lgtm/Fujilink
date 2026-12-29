@@ -232,32 +232,37 @@ internal class PtpPipe(
     private fun stopPreview() {
         val id = previewTransaction ?: return
         if (poisoned) return
-        var last: PtpRefused? = null
-        for (attempt in 0..STOP_RETRY_DELAYS.size) {
-            if (attempt > 0) pause(STOP_RETRY_DELAYS[attempt - 1])
-            stopUnconfirmed = true
-            try {
-                response(STOP_PREVIEW, command(STOP_PREVIEW, intArrayOf(id)))
-                previewTransaction = null
-                stopUnconfirmed = false
-                trace(tr(R.string.ptp_trace_live_stopped))
-                return
-            } catch (e: PtpRefused) {
-                last = e
-                // NotReady/RefusedRightNow/DeviceBusy during a shot or image review does
-                // not prove the capture ended. Reuse the original start transaction and
-                // never start another capture here.
-                if (e.response != 0x2019 && e.response != 0xa001 && e.response != 0xa002) break
+        // X-T5 USB records exist for both the OpenCapture transaction and 0. A
+        // physical shutter may also have ended OpenCapture already. Try both forms
+        // briefly; a refusal here is not allowed to lock preview for the session.
+        val parameters = listOf(id, 0).distinct()
+        for (round in 0..1) {
+            if (round > 0) pause(STOP_RETRY_DELAY_MS)
+            for (parameter in parameters) {
+                stopUnconfirmed = true
+                try {
+                    response(STOP_PREVIEW, command(STOP_PREVIEW, intArrayOf(parameter)))
+                    previewTransaction = null
+                    stopUnconfirmed = false
+                    trace(tr(R.string.ptp_trace_live_stopped))
+                    return
+                } catch (e: PtpRefused) {
+                    if (e.response != 0x2019 && e.response != 0xa001 && e.response != 0xa002) throw e
+                }
             }
         }
-        if (last != null) throw last
-        throw TransportLost(tr(R.string.ptp_session_interrupted))
+        // Both stop forms were temporarily refused. Do not send another start while
+        // a stop is in flight, but release the stale ownership so a later guarded
+        // OpenCapture can prove the camera state by accepting or refusing a new start.
+        previewTransaction = null
+        stopUnconfirmed = false
+        trace(tr(R.string.ptp_trace_live_stop_unconfirmed))
     }
 
     private companion object {
         const val START_PREVIEW = 0x101c
         const val STOP_PREVIEW = 0x1018
-        val STOP_RETRY_DELAYS = longArrayOf(100, 250, 500, 1000)
+        const val STOP_RETRY_DELAY_MS = 100L
     }
 
     private fun receive(op: Int, args: IntArray, maximum: Long, ahead: BulkReadAhead? = null, sink: Sink) {

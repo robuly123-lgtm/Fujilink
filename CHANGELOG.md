@@ -1,5 +1,21 @@
 # Changelog / 更新日志
 
+## 1.1.10 — 2026-12-29
+
+### 中文
+
+- 新实机日志证明：1.1.9 持续用启动事务号发送 `1018` 重试，拍照后即使等待两分钟、反复手动重试也只返回 `A002/A001`，因此整次连接的取景永久锁死。
+- 修正结束取景协议处理：分别尝试启动事务号和 `0` 两种参数（公开 X-T5 USB 实现存在两种记录）。两种参数都被暂时拒绝时，不再把旧取景当作永久占用，允许后续受控重试 `101C` 重新开启取景；同一调用中不会在停止尚未返回时并发启动。
+- 只有收到成功 `101C` 后才恢复画面读取；如果相机仍在写卡、显示照片或回放而拒绝新启动，界面显示原因和「重试取景」，不会显示旧帧。`1018` 成功或最终被暂时拒绝后，关闭会话仍以 `CloseSession` 的确认为准。
+- 保留 1.1.9 的物理重新接入重检、仅充电提示、`A001/A002/2019` 启动退避、逐次清理授权和无损原图双校验。没有新增权限或修改相机供电/固件。
+
+### English
+
+- The new X-T5 log showed that 1.1.9 kept retrying `1018` only with the start transaction: after a photo, even minutes later and after repeated manual retries, the camera returned only `A002/A001`, locking live view for the whole session.
+- Fixed live-view stop handling to try both the start transaction and `0`, which appear in public X-T5 USB implementations. When both forms are temporarily refused, the app no longer treats the old capture as permanently owned and allows a later guarded `101C` start. No new start is sent concurrently before a stop request returns.
+- Frames resume only after a successful `101C`. If the camera is still writing, displaying a photo or in playback and rejects the new start, the app reports the reason and offers Retry live view; stale frames stay hidden. After a successful stop or exhausted temporary stop refusals, session closure is reported from the confirmed `CloseSession`.
+- Preserves 1.1.9 rediscovery on fresh USB attach, charging-only guidance, start backoff for `A001/A002/2019`, per-connection cleanup consent and lossless dual verification. No new permissions, camera power changes or firmware changes.
+
 ## 1.1.9 — 2026-12-29
 
 ### 中文

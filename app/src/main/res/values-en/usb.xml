@@ -121,6 +121,7 @@
     <string name="live_frame_jpeg_invalid">Camera did not return a complete JPEG live view frame</string>
     <string name="ptp_trace_preview_cleanup_refused">Camera refused clearing the temporary preview · %1$s · Session is now read-only</string>
     <string name="ptp_trace_live_stopped">X-T5 · Live view ended</string>
+    <string name="ptp_trace_live_stop_unconfirmed">X-T5 · Live-view stop was not confirmed; a new start may be attempted</string>
     <string name="ptp_header_incomplete">Incomplete PTP data header</string>
     <string name="ptp_empty_object">Camera returned an empty object</string>
     <string name="ptp_data_mismatch">PTP data does not match the request</string>

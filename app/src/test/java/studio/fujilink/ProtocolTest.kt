@@ -356,7 +356,7 @@ class ProtocolTest {
         assertEquals(2, wire.sent.count { little(it).getShort(6).toInt() == Op.DELETE })
     }
 
-    @Test fun transientStopRefusalRetriesSameCaptureAndAllowsNextStart() {
+    @Test fun transientStopRefusalFallsBackToZeroParameterAndStops() {
         for (code in listOf(0xa001, 0xa002, 0x2019)) {
             val wire = Packets()
             wire.received.addAll(listOf(ok(0), ok(1)))
@@ -369,11 +369,11 @@ class ProtocolTest {
             val source = pipe.xt5Viewfinder(XT5_TETHER_PID, device, camera)!!
             assertArrayEquals(jpeg, source.read())
             source.stop()
-            assertEquals("response $code", listOf(100L), pauses)
+            assertTrue("response $code", pauses.isEmpty())
             val stops = wire.sent.filter { little(it).getShort(6).toInt() == 0x1018 }
-            assertEquals("response $code", 2, stops.size)
-            assertTrue("response $code", stops.all { little(it).getInt(12) == 1 })
+            assertEquals("response $code", listOf(1, 0), stops.map { little(it).getInt(12) })
             assertTrue("response $code", pipe.close())
+            assertEquals("response $code", 2, wire.sent.count { little(it).getShort(6).toInt() == 0x1018 })
         }
     }
 
@@ -392,33 +392,40 @@ class ProtocolTest {
         }
     }
 
-    @Test fun unconfirmedStopBlocksRestartAndDoesNotClaimSessionClosed() {
+    @Test fun exhaustedTransientStopAllowsGuardedRecoveryStartAndCloseConfirmsSession() {
         val wire = Packets()
         wire.received.addAll(listOf(ok(0), ok(1)))
         wire.frame(2)
         wire.received.add(ok(4))
-        for (tx in 5..9) wire.received.add(header(3, 0xa002, tx))
-        for (tx in 10..14) wire.received.add(header(3, 0xa002, tx))
-        wire.received.add(ok(15))
+        for (tx in 5..8) {
+            wire.received.add(header(3, if (tx % 2 == 0) 0xa002 else 0xa001, tx))
+        }
+        wire.received.add(ok(9))
+        wire.frame(10)
+        wire.received.add(ok(12))
+        wire.received.addAll(listOf(ok(13), ok(14)))
         val pauses = mutableListOf<Long>()
         val pipe = PtpPipe(wire, Consent(monitor = true, previewCleanup = true), pause = pauses::add) {}
         pipe.open()
         val source = pipe.xt5Viewfinder(XT5_TETHER_PID, device, camera)!!
         assertArrayEquals(jpeg, source.read())
-        val failure = assertThrows(PtpRefused::class.java) { source.stop() }
-        assertEquals(0xa002, failure.response)
-        assertEquals(listOf(100L, 250L, 500L, 1000L), pauses)
-        assertEquals(1, wire.sent.count { little(it).getShort(6).toInt() == 0x101c })
-        assertEquals(5, wire.sent.count { little(it).getShort(6).toInt() == 0x1018 })
-        val blocked = assertThrows(LinkError::class.java) { source.read() }
-        assertEquals(tr(R.string.live_state_changed), blocked.detail)
-        assertFalse(pipe.close())
-        assertEquals(1, wire.sent.count { little(it).getShort(6).toInt() == 0x101c })
+        source.stop()
+        assertEquals(listOf(100L), pauses)
         val stops = wire.sent.filter { little(it).getShort(6).toInt() == 0x1018 }
-        assertEquals(10, stops.size)
-        assertTrue(stops.all { little(it).getInt(12) == 1 })
+        assertEquals(listOf(1, 0, 1, 0), stops.map { little(it).getInt(12) })
+        assertEquals(1, wire.sent.count { little(it).getShort(6).toInt() == 0x101c })
+        assertArrayEquals(jpeg, source.read())
+        val starts = wire.sent.filter { little(it).getShort(6).toInt() == 0x101c }
+        assertEquals(2, starts.size)
+        assertEquals(9, little(starts.last()).getInt(8))
+        assertEquals(0, little(starts.last()).getInt(12))
+        assertEquals(0, little(starts.last()).getInt(16))
+        source.stop()
+        assertTrue(pipe.close())
+        val allStops = wire.sent.filter { little(it).getShort(6).toInt() == 0x1018 }
+        assertEquals(listOf(1, 0, 1, 0, 9), allStops.map { little(it).getInt(12) })
         assertEquals(1, wire.sent.count { little(it).getShort(6).toInt() == Op.CLOSE })
-        assertEquals(8, pauses.size)
+        assertEquals(listOf(100L), pauses)
     }
 
     @Test fun refusedPreviewCleanupKeepsFrameAndOnlyEverTargetsTheReservedHandle() {

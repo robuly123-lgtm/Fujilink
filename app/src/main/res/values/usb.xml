@@ -121,6 +121,7 @@
     <string name="live_frame_jpeg_invalid">相机没有返回完整的 JPEG 取景帧</string>
     <string name="ptp_trace_preview_cleanup_refused">取景临时预览清理被机身拒绝 · %1$s · 本次会话改为只读</string>
     <string name="ptp_trace_live_stopped">X-T5 · 已结束实时取景</string>
+    <string name="ptp_trace_live_stop_unconfirmed">X-T5 · 结束取景未获确认，后续允许重新尝试开启取景</string>
     <string name="ptp_header_incomplete">PTP 数据头不完整</string>
     <string name="ptp_empty_object">相机返回空对象</string>
     <string name="ptp_data_mismatch">PTP 数据与请求不符</string>
