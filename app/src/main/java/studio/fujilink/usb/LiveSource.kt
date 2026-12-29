@@ -90,6 +90,12 @@ internal class LiveMonitor(
         } catch (e: TransportLost) {
             throw e
         } catch (e: LinkError) {
+            // The body may still be processing the shot when OpenCapture resumes.
+            // Yield to still events between attempts; never retry a denied operation.
+            if (e is PtpRefused && e.operation == 0x101c && e.response == 0x2019 && now < deadline) {
+                next = minOf(deadline, now + 250)
+                return true
+            }
             problem(tr(R.string.live_unavailable_prefix, e.detail))
         }
         return running

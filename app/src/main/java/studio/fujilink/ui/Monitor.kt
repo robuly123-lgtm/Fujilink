@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.map
 import studio.fujilink.MainViewModel
 import studio.fujilink.R
 import studio.fujilink.core.*
+import studio.fujilink.data.Photo
 import studio.fujilink.data.localizedSourceCheck
 import studio.fujilink.preview.Frame
 import studio.fujilink.preview.PhotoDecoder
@@ -110,19 +111,24 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     val paused by vm.paused.collectAsStateWithLifecycle()
     val tether = link.sessionMode == Mode.TETHER
     val ready = link.phase == Phase.READY
+    val viewfinder = tether && link.liveSupported
     val input = feed.takeIf { ready && tether && progress == null }
     val shot = latest?.takeIf { opts.autoPreview && ready }
-    var reviewing by remember(shot) { mutableStateOf(shot != null) }
+    var recent by remember(shot) {
+        mutableStateOf(shot != null && SystemClock.elapsedRealtime() < shot.at + 2500)
+    }
     LaunchedEffect(shot) {
-        if (shot != null) {
+        if (shot != null && recent) {
             delay((shot.at + 2500 - SystemClock.elapsedRealtime()).coerceAtLeast(0))
-            reviewing = false
+            recent = false
         }
     }
-    val picture = if (reviewing) null else input?.let { livePicture(vm, it) }
+    // Keep decoding live frames independently of the latest verified local file.
+    val picture = if (viewfinder && input != null) livePicture(vm, input) else null
     val live = picture?.bitmap
     val showLive = live != null
-    val photo = shot?.photo?.takeUnless { showLive }
+    val photo = shot?.photo?.takeUnless { viewfinder }
+    val thumbnail = shot?.photo?.takeIf { viewfinder && progress == null }
     val resolver = LocalContext.current.contentResolver
     val frame by key(photo?.sha256) {
         produceState<Frame?>(null) { if (photo != null) value = PhotoDecoder.frame(resolver, photo) }
@@ -183,6 +189,9 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
         }
     }
     if (clean) {
+        if (recent && thumbnail != null) {
+            SavedThumbnail(thumbnail, preview, Modifier.align(Alignment.TopEnd).padding(10.dp))
+        }
         Row(Modifier.align(Alignment.TopStart).padding(10.dp).background(Color.Black.copy(.55f), ButtonShape)
             .padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(6.dp).background(Green, CircleShape))
@@ -240,6 +249,11 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
         if (photo?.sourceIncomplete() == true)
             Text(localizedSourceCheck(photo.sourceCheck), fontSize = 12.sp, color = Amber, textAlign = TextAlign.Center)
         if (tether && camera != null) CameraWarning(camera)
+        if (thumbnail != null) {
+            SavedThumbnail(thumbnail, preview, Modifier)
+            if (thumbnail.sourceIncomplete()) Text(localizedSourceCheck(thumbnail.sourceCheck),
+                fontSize = 12.sp, color = Amber, textAlign = TextAlign.Center)
+        }
         if (photo != null && issue != null) {
             if (retry != null) TextButton(retry) {
                 Text(stringResource(R.string.monitor_issue_retry_live, issue), color = Amber, fontSize = 12.sp, textAlign = TextAlign.Center)
@@ -271,6 +285,24 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
         }
         Text(stringResource(R.string.monitor_disconnect_steps), color = Dim, fontSize = 11.sp,
             lineHeight = 16.sp, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable private fun SavedThumbnail(photo: Photo, preview: (String) -> Unit, modifier: Modifier) {
+    val description = stringResource(R.string.live_review_description, photo.original)
+    key(photo.sha256) {
+        Row(modifier.widthIn(max = 168.dp).clip(ButtonShape).background(Color.Black.copy(.78f))
+            .clickable { preview(photo.sha256) }.semantics { contentDescription = description }
+            .padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            LocalThumb(photo, Modifier.size(44.dp).clip(ButtonShape))
+            Column(Modifier.padding(start = 6.dp)) {
+                Text(photo.original, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, color = White)
+                val incomplete = photo.sourceIncomplete()
+                Text(stringResource(if (incomplete) R.string.verified_disk_only else R.string.verified_original),
+                    fontSize = 11.sp, lineHeight = 14.sp, color = if (incomplete) Amber else Green)
+            }
+        }
     }
 }
 

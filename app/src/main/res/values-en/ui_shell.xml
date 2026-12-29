@@ -19,7 +19,7 @@
     <string name="disconnect_reader_message">The app will finish the current file and keep unfinished items in the queue. Wait until the session closes before turning off the camera and unplugging.</string>
     <string name="risk_title">Tethered capture may not save to card</string>
     <string name="risk_body">Set the camera to USB TETHER SHOOTING AUTO, not FIXED. Photos kept only in the buffer can be lost on disconnect, power-off or when the buffer fills.</string>
-    <string name="risk_default_readonly">Live view is read-only and originals are received by default. Test first and check the SD card.</string>
+    <string name="risk_default_readonly">Read-only live view starts by default when connected. It pauses for original transfers and resumes automatically. Take a test shot and check the SD card.</string>
     <string name="risk_preview_cleanup">Live view: allow clearing this session\'s temporary preview</string>
     <string name="risk_preview_cleanup_note">Clears only 0x80000001 in the X-T5 live area; originals are never deleted. Without this, some cameras return only a single frame.</string>
     <string name="risk_options_collapse">Hide X-T5 options</string>

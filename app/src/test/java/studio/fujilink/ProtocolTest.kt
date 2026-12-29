@@ -503,6 +503,36 @@ class ProtocolTest {
         assertEquals(2, stops)
     }
 
+    @Test fun busyOpenCaptureYieldsAndRecoversButNeverLoopsOrRetriesDenial() {
+        var reads = 0
+        var refusal: Int? = 0x2019
+        val states = mutableListOf<LiveFeed>()
+        val monitor = LiveMonitor(object : LiveSource {
+            override fun read(): ByteArray {
+                reads++
+                refusal?.let { throw PtpRefused(0x101c, it) }
+                return byteArrayOf(1)
+            }
+            override fun stop() {}
+        }, states::add) {}
+        assertTrue(monitor.tick(0, true, 0))
+        assertTrue(monitor.tick(249, true, 0))
+        assertEquals(1, reads)
+        refusal = null
+        assertTrue(monitor.tick(250, true, 0))
+        assertNotNull(states.last().jpeg)
+        monitor.suspendPreview()
+        refusal = 0x2019
+        assertTrue(monitor.tick(300, true, 0))
+        assertFalse(monitor.tick(2800, true, 0))
+        assertNotNull(states.last().issue)
+        assertFalse(monitor.tick(3000, true, 0))
+        refusal = 0x200f
+        assertFalse(monitor.tick(3100, true, 1))
+        assertFalse(monitor.tick(3400, true, 1))
+        assertEquals(5, reads)
+    }
+
     @Test fun noFramesAndUnconfirmedStopCannotStartAnotherPreview() {
         val states = mutableListOf<LiveFeed>()
         val monitor = LiveMonitor(object : LiveSource {

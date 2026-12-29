@@ -172,6 +172,7 @@ data class LinkState(
     val scanned: Int = 0, val total: Int = 0,
     val sessionMode: Mode? = null, val liveSupported: Boolean = false,
     val reason: String? = null, val suggestedMode: Mode? = null, val transferIssue: String? = null,
+    val monitorSession: Long? = null,
 ) {
     val connected get() = phase == Phase.SCANNING || phase == Phase.READY
     val busy get() = phase == Phase.PERMISSION || phase == Phase.OPENING || phase == Phase.RECONNECTING ||

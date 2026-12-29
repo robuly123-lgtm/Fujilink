@@ -1,5 +1,21 @@
 # Changelog / 更新日志
 
+## 1.1.6 — 2026-12-29
+
+### 中文
+
+- 确认联机风险并成功建立会话后，默认自动进入监看。选择「仅收照片」或读卡导入时不启用取景；同一连接自动重试时不会打断正在查看的页面。
+- 实时取景时，已校验的照片以可点开的小图显示，不再自动全屏覆盖取景。传下一张时隐藏上一张小图。
+- 原图与复读优先使用 USB。恢复取景前检查是否还有新文件，减少双格式和连拍间的反复切换。机身短暂忙时限时重试启动取景。
+- 保留逐次写卡风险确认。取景默认只读，清理临时预览仍需单独授权。取景帧不进入原图队列和相册。
+
+### English
+
+- After you confirm the tethering risks and the connection succeeds, Monitor opens by default. Photos-only and card reader modes keep live view off. Automatic retries respect the page you are using.
+- Verified shots appear as tappable thumbnails during live view. They no longer replace the viewfinder, and the previous thumbnail clears when the next transfer starts.
+- Original transfers and source verification take priority on the shared USB connection. Before resuming live view, the app checks for additional files from bursts or RAW+JPEG pairs. It retries live view briefly if the camera reports busy.
+- Each connection still requires confirmation. Live view defaults to read-only; temporary preview cleanup requires separate permission. Preview frames stay out of the transfer queue and album.
+
 ## 1.1.5 — 2026-12-29
 
 ### 中文

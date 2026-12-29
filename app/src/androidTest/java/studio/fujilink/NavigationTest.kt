@@ -144,7 +144,44 @@ class NavigationTest {
         } finally { states.value = LinkState() }
     }
 
-    @Test fun reviewHasFilenameAndReturnsToLiveThenClearsOnDisconnect() {
+    @Test fun successfulMonitorSessionOpensOnceAndRespectsOtherPagesOnReconnect() {
+        val appHub = hub
+        fun openSettings() {
+            compose.onNodeWithContentDescription(s(R.string.action_more_tools)).performClick()
+            compose.onNodeWithText(s(R.string.tab_settings)).performScrollTo().performClick()
+            compose.onNodeWithText(s(R.string.settings_notification)).assertExists()
+        }
+        try {
+            appHub.state.value = LinkState()
+            openSettings()
+            val states = appHub.state
+            for (mode in Mode.entries) {
+                states.value = LinkState(Phase.READY, sessionMode = mode)
+                compose.waitForIdle()
+                assertFalse(appHub.monitoring.value)
+            }
+            val ready = LinkState(Phase.READY, sessionMode = Mode.TETHER, liveSupported = true, monitorSession = 11)
+            states.value = ready.copy(phase = Phase.OPENING)
+            compose.waitForIdle()
+            assertFalse(appHub.monitoring.value)
+            states.value = ready.copy(phase = Phase.SCANNING)
+            compose.onNodeWithText(s(R.string.status_scanning_title)).assertIsDisplayed()
+            states.value = ready
+            compose.onNodeWithText(s(R.string.status_obtaining_live)).assertIsDisplayed()
+            assertTrue(appHub.monitoring.value)
+            openSettings()
+            states.value = ready.copy(phase = Phase.RECONNECTING)
+            compose.waitForIdle()
+            states.value = ready
+            compose.waitForIdle()
+            assertFalse(appHub.monitoring.value)
+            states.value = ready.copy(monitorSession = 12)
+            compose.onNodeWithText(s(R.string.status_obtaining_live)).assertIsDisplayed()
+            assertTrue(appHub.monitoring.value)
+        } finally { appHub.state.value = LinkState() }
+    }
+
+    @Test fun savedThumbnailNeverReplacesLiveOrOverlapsNextTransfer() {
         val appHub = hub
         val file = File.createTempFile("review", ".jpg", compose.activity.cacheDir)
         try {
@@ -164,14 +201,29 @@ class NavigationTest {
             }
             compose.onNodeWithText("REVIEW.JPG").assertIsDisplayed()
             compose.onNodeWithText(s(R.string.live_view)).assertDoesNotExist()
+            appHub.live.value = LiveFeed(file.readBytes(), SystemClock.elapsedRealtime())
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithText(s(R.string.live_view)).fetchSemanticsNodes().isNotEmpty()
+            }
+            val live = compose.onNodeWithContentDescription(s(R.string.live_view_description))
+            val area = live.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             appHub.received.value = ReceivedPhoto(saved.copy(sha256 = "second", original = "SECOND.JPG",
                 sourceCheck = SOURCE_BUSY),
                 SystemClock.elapsedRealtime())
             compose.onNodeWithText("SECOND.JPG").assertIsDisplayed()
             compose.onNodeWithText(s(R.string.verified_disk_only)).assertIsDisplayed()
-            compose.onNodeWithText(s(R.string.source_busy)).assertIsDisplayed()
+            assertEquals(area, live.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+            val thumb = compose.onNodeWithContentDescription(s(R.string.live_review_description, "SECOND.JPG"))
+            assertTrue(thumb.assertHasClickAction().fetchSemanticsNode().boundsInRoot.width < area.width / 2)
             compose.onNodeWithText(s(R.string.verified_original)).assertDoesNotExist()
             compose.onNodeWithText("REVIEW.JPG").assertDoesNotExist()
+            appHub.progress.value = Progress("third", "THIRD.RAF", TransferStage.COPYING)
+            compose.onNodeWithText("THIRD.RAF").assertIsDisplayed()
+            thumb.assertDoesNotExist()
+            live.assertDoesNotExist()
+            appHub.live.value = LiveFeed()
+            appHub.progress.value = null
+            compose.onNodeWithText(s(R.string.source_busy)).assertIsDisplayed()
             compose.mainClock.advanceTimeBy(3000)
             appHub.live.value = LiveFeed(file.readBytes(), SystemClock.elapsedRealtime())
             compose.waitUntil(5000) {
@@ -183,6 +235,7 @@ class NavigationTest {
             compose.onNodeWithText(s(R.string.verified_original)).assertDoesNotExist()
             compose.onNodeWithContentDescription(s(R.string.live_view_description)).assertDoesNotExist()
         } finally {
+            appHub.progress.value = null
             appHub.received.value = null
             appHub.live.value = LiveFeed()
             appHub.state.value = LinkState()

@@ -121,6 +121,7 @@ class LinkService : Service() {
                 val text = tr(R.string.status_reconnecting, failures)
                 app.diagnostic.note("${e.detail} · $text")
                 hub.live.value = LiveFeed()
+                hub.progress.value = null
                 hub.state.update { if (session.closed) it else it.copy(phase = Phase.RECONNECTING, message = text, reason = e.detail) }
                 delay(900L * failures)
             }

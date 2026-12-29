@@ -51,7 +51,6 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun disconnect() = hub.stop()
     fun mode(mode: Mode) = hub.changeMode(mode)
     fun confirm(mirror: Boolean, priority: Boolean, monitor: Boolean, previewCleanup: Boolean = false) {
-        if (monitor) openMonitor()
         hub.confirm(Consent(mirror, priority, monitor, monitor && previewCleanup))
     }
     fun edit(block: (Options) -> Options) = app.prefs.edit(block)

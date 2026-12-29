@@ -363,6 +363,8 @@ class PhotoStoreAndroidTest {
             assertTrue(testRows().isEmpty())
             captured.value = true
             val verified = withTimeout(10_000) { hub.received.first { it != null } }!!
+            assertEquals(queue.monitorSession, hub.state.value.monitorSession)
+            assertNull(hub.showLatest.value)
             assertEquals(2, port.reads)
             assertEquals(shot.name, verified.photo.original)
             assertEquals(verified.photo, dao.newest().first())
@@ -372,6 +374,69 @@ class PhotoStoreAndroidTest {
             withTimeout(5000) { watching.first { !it } }
             assertNull(hub.live.value.jpeg)
             assertTrue(dao.tasks().first().isEmpty())
+        } finally {
+            worker.cancelAndJoin()
+            queue.close()
+        }
+    }
+
+    @Test fun burstChecksForSilentSecondFileBeforeResumingAndNeverImportsLiveObjects() = runBlocking {
+        val hub = LinkHub(context as Fujilink)
+        val runtime = TransferRuntime(hub, dao, store, MutableStateFlow(opts.copy(mode = Mode.TETHER)), {})
+        val queue = SessionQueue("burst", Mode.TETHER, true)
+        val jpg = jpeg(0xff112233.toInt())
+        val raf = ByteArray(32768) { it.toByte() }
+        val first = remote("BURST.JPG", jpg.size.toLong())
+        val second = remote("BURST.RAF", raf.size.toLong(), 2)
+        val events = Channel<CameraEvent>(Channel.UNLIMITED)
+        val captured = MutableStateFlow(false)
+        val resumed = CompletableDeferred<Unit>()
+        val files = mutableListOf<String>()
+        val port = object : Fixture(first, { _, _ -> error("unexpected stream") }) {
+            override val info = super.info.copy(isFuji = true, usbMode = 5)
+            override fun handles() = when {
+                !captured.value -> intArrayOf()
+                files.size < 2 -> intArrayOf(FUJI_LIVE_HANDLE, 3, 1)
+                else -> intArrayOf(FUJI_LIVE_HANDLE, 3, 1, 2)
+            }
+            override fun inspect(handle: Int) = when (handle) {
+                1 -> first
+                2 -> second
+                3 -> first.copy(handle = 3, storage = FUJI_LIVE, name = "LIVE.JPG")
+                else -> error("live handle entered the photo pipeline")
+            }
+            override suspend fun event(waitMs: Long) = events.tryReceive().getOrNull()
+            override suspend fun stream(photo: RemotePhoto, sink: Sink) {
+                check(hub.live.value.jpeg == null)
+                files.add(photo.name)
+                val bytes = if (photo == first) jpg else raf
+                sink(bytes, 0, bytes.size)
+            }
+            override val viewfinder = object : LiveSource {
+                override fun read(): ByteArray {
+                    check(hub.progress.value == null)
+                    if (files.isNotEmpty()) {
+                        check(files.size == 4)
+                        resumed.complete(Unit)
+                    }
+                    return jpg
+                }
+                override fun stop() {}
+            }
+        }
+        hub.monitoring.value = true
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, queue, port, {}, {}).run() }
+        try {
+            withTimeout(5000) { hub.live.first { it.jpeg != null } }
+            events.send(CameraEvent(0x4002, FUJI_LIVE_HANDLE))
+            captured.value = true
+            events.send(CameraEvent(0x400b, first.handle))
+            withTimeout(10_000) { resumed.await() }
+            assertEquals(listOf(first.name, first.name, second.name, second.name), files)
+            assertEquals(setOf(first.name, second.name), dao.photos().first().map { it.original }.toSet())
+            assertTrue(dao.tasks().first().isEmpty())
+            assertEquals(2, testRows().size)
+            assertNull(hub.showLatest.value)
         } finally {
             worker.cancelAndJoin()
             queue.close()

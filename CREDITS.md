@@ -2,7 +2,7 @@
 
 ## 中文
 
-Fujilink 是独立开发的 Android 应用，**不是 `petabyt/libfuji` 的 fork**。本仓库的 Kotlin、Compose、PowerShell 代码为独立实现；仓库中不包含下列上游项目的源代码、完整驱动、可执行文件或移植代码。`docs/PROTOCOL.md` 中的链接指向用于理解相机协议的公开资料；协议编号、属性含义和操作流程本身不是复制来的软件实现。
+Fujilink 是独立开发的 Android 应用，**不是 `petabyt/libfuji` 的 fork**。相机通信与照片处理参考了[协议文档](docs/PROTOCOL.md)所列的公开资料。应用未集成下列相机驱动或 ExifTool。源码包随附 Gradle 8.11.1 Wrapper 构建工具，保留 Gradle 发行版的 [LICENSE](gradle/wrapper/LICENSE) 和 [NOTICE](gradle/wrapper/NOTICE)。
 
 |上游项目 / 资料|仓库标注的许可证|本项目参考的内容|
 |---|---|---|
@@ -10,7 +10,7 @@ Fujilink 是独立开发的 Android 应用，**不是 `petabyt/libfuji` 的 fork
 | [gphoto/libgphoto2](https://github.com/gphoto/libgphoto2) | LGPL-2.1 | 富士 PTP 属性、事件、取景流程、`DeleteObject` 参数和 X-T5 公开能力记录 |
 | [openfugaku/openfugaku-tools](https://github.com/openfugaku/openfugaku-tools) | GPL-2.0 | 富士联机属性、SD 卡记录值、X-T5 社区问题记录 |
 | [mikefsq/ptp](https://github.com/mikefsq/ptp) | MIT | 社区富士 PTP 操作记录 |
-| [exiftool/exiftool](https://github.com/exiftool/exiftool) | GPL-3.0（以上游仓库为准） | 富士 MakerNote 标签含义与名称对照 |
+| [Phil Harvey / ExifTool](https://github.com/exiftool/exiftool/blob/master/lib/Image/ExifTool/FujiFilm.pm) | `FujiFilm.pm` 声明按 Perl 本身的条款分发 | 富士 MakerNote 标签含义与名称对照 |
 | [Android AOSP](https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/media/mtp/) | Apache-2.0（Android 开源项目，以上游文件为准） | 平台 `MtpDevice` 公共 API 与公开行为文档 |
 | [Gradle](https://github.com/gradle/gradle) | Apache-2.0 | 生成的 Gradle Wrapper 启动脚本与 `gradle/wrapper/gradle-wrapper.jar`，仅作为构建工具 |
 
@@ -22,7 +22,7 @@ Fujilink 自身代码尚未声明开源许可证；第三方名称和资料仍�
 
 ## English
 
-Fujilink is an independently developed Android app and **is not a fork of `petabyt/libfuji`**. The Kotlin, Compose and PowerShell code in this repository is written independently; it does not include source code, complete drivers, binaries or ports from the upstream projects listed below. Links in `docs/PROTOCOL.md` point to public documents used to understand the camera protocol. Protocol numbers, property meanings and operation sequences are facts, not copied software implementations.
+Fujilink is an independently developed Android app and **is not a fork of `petabyt/libfuji`**. The [protocol notes](docs/PROTOCOL.md) list public references for camera communication and photo metadata. The app does not bundle the camera drivers below or ExifTool. The source archive includes the Gradle 8.11.1 Wrapper for builds, with the Gradle distribution’s [LICENSE](gradle/wrapper/LICENSE) and [NOTICE](gradle/wrapper/NOTICE).
 
 |Upstream project / reference|License reported upstream|Used here as reference for|
 |---|---|---|
@@ -30,7 +30,7 @@ Fujilink is an independently developed Android app and **is not a fork of `petab
 | [gphoto/libgphoto2](https://github.com/gphoto/libgphoto2) | LGPL-2.1 | Fujifilm PTP properties/events, live-view flow, `DeleteObject` arguments and public X-T5 capability records |
 | [openfugaku/openfugaku-tools](https://github.com/openfugaku/openfugaku-tools) | GPL-2.0 | Fujifilm tether properties, SD recording values and community X-T5 issue records |
 | [mikefsq/ptp](https://github.com/mikefsq/ptp) | MIT | Community Fujifilm PTP operation notes |
-| [exiftool/exiftool](https://github.com/exiftool/exiftool) | GPL-3.0 (as reported by the upstream repository) | Fujifilm MakerNote tag meanings and names |
+| [Phil Harvey / ExifTool](https://github.com/exiftool/exiftool/blob/master/lib/Image/ExifTool/FujiFilm.pm) | `FujiFilm.pm`: same terms as Perl itself | Fujifilm MakerNote tag meanings and names |
 | [Android AOSP](https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/media/mtp/) | Apache-2.0 (Android Open Source Project; see upstream files) | Public `MtpDevice` APIs and documented behavior |
 | [Gradle](https://github.com/gradle/gradle) | Apache-2.0 | Generated Gradle Wrapper scripts and `gradle/wrapper/gradle-wrapper.jar`, used only for building |
 

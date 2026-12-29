@@ -37,6 +37,8 @@ internal sealed interface Command {
 internal open class SessionQueue(
     val deviceName: String, val mode: Mode, val monitorRequested: Boolean = false,
 ) {
+    // Keep the same launch across transport retries, even if the USB name is reused.
+    val monitorSession = if (mode == Mode.TETHER && monitorRequested) System.nanoTime() else null
     val commands = Channel<Command>(Channel.UNLIMITED)
     val thumbs = Channel<ThumbRequest>(64)
     @Volatile var closed = false

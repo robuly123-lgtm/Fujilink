@@ -64,9 +64,11 @@ internal class TransferEngine(
     private var knownChanged = true
     private var photosChanged = true
     private val tether = session.mode == Mode.TETHER
-    private val monitor = LiveMonitor(port.viewfinder, { if (!session.closed) hub.live.value = it }, trace)
+    private val viewfinder = port.viewfinder.takeIf { session.monitorSession != null }
+    private val monitor = LiveMonitor(viewfinder, { if (!session.closed) hub.live.value = it }, trace)
     private var seenOptions = runtime.settings.value
     private var nextScan = 0L
+    private var scanBeforePreview = false
     private var nextStatus = 0L
     private var nextHint = 0L
     private var lastFree: Int? = null
@@ -101,7 +103,7 @@ internal class TransferEngine(
         hub.live.value = if (session.failedLiveAttempt == hub.previewAttempt.value)
             LiveFeed(issue = tr(R.string.live_interrupted_resumed)) else LiveFeed()
         val unavailable = when {
-            !session.monitorRequested || port.viewfinder != null -> null
+            !session.monitorRequested || viewfinder != null -> null
             !port.info.isFuji || !port.info.model.trim().equals("X-T5", true) || port.info.usbMode != 5 ->
                 tr(R.string.live_tether_unconfirmed)
             port.info.stores.none { it.live } -> tr(R.string.live_no_store)
@@ -109,8 +111,8 @@ internal class TransferEngine(
         }
         unavailable?.let(trace)
         hub.state.update { if (session.closed) it else LinkState(Phase.SCANNING, session.deviceName, port.info,
-            tr(R.string.engine_reading_camera), sessionMode = session.mode, liveSupported = port.viewfinder != null,
-            reason = unavailable) }
+            tr(R.string.engine_reading_camera), sessionMode = session.mode, liveSupported = viewfinder != null,
+            reason = unavailable, monitorSession = session.monitorSession) }
         updateIssue()
         nextStatus = now() + 12_000
         while (true) {
@@ -146,6 +148,10 @@ internal class TransferEngine(
             }
             if (candidate != null) {
                 updateWakeLock(true)
+                if (viewfinder != null) {
+                    hub.progress.value = Progress(candidate.key, candidate.remote.name,
+                        TransferStage.PREPARING, total = candidate.remote.bytes)
+                }
                 if (tether) handlePreview(false)
                 // Let a second capture (especially the other half of RAW+JPEG)
                 // start its own stability interval while this file settles. No
@@ -161,18 +167,30 @@ internal class TransferEngine(
                 }
                 transfer(candidate, currentOptions)
                 checkRunning()
-                if (tether) pollEvent(2) else serveThumb()
+                if (tether) {
+                    pollEvent(2)
+                    scanBeforePreview = viewfinder != null
+                } else serveThumb()
                 continue
             }
+            if (hub.progress.value?.stage == TransferStage.PREPARING) hub.progress.value = null
             if (tether && !hub.monitoring.value) handlePreview(false)
             if (serveThumb()) continue
             if (reading.isNotEmpty()) continue
             if (!tether && deferred.isEmpty()) updateWakeLock(false)
             if (tether) {
-                val watching = handlePreview(!initialScan && hub.monitoring.value)
-                pollEvent(if (watching) 2 else 60)
+                val canWatch = !initialScan && hub.monitoring.value && viewfinder != null
+                // A second still can arrive without an interrupt during either read.
+                // Check once after the queue drains, before restarting OpenCapture.
+                if (canWatch && scanBeforePreview && scanFailures == 0) {
+                    nextScan = 0
+                    continue
+                }
+                pollEvent(if (canWatch) 2 else 60)
                 checkHint()
-                if (now() >= nextScan) continue
+                if (reading.isNotEmpty() || now() >= nextScan) continue
+                checkRunning()
+                val watching = handlePreview(canWatch && hub.monitoring.value)
                 if (watching) { delay(14); continue }
             }
             delay(if (tether) 65 else 150)
@@ -279,6 +297,7 @@ internal class TransferEngine(
             return
         }
         scanFailures = 0
+        scanBeforePreview = false
         checkRunning()
         updateCamera(port.info)
         total = handles.size
@@ -358,6 +377,7 @@ internal class TransferEngine(
         for (handle in chunk) {
             checkRunning()
             reading.remove(handle)
+            if (tether && port.info.isFuji && handle == FUJI_LIVE_HANDLE) continue
             val obj = try { port.inspect(handle) } catch (e: PtpRefused) {
                 if (e.response !in setOf(0x2008, 0x200f, 0x2019, 0xa001, 0xa002)) throw e
                 null
@@ -378,7 +398,7 @@ internal class TransferEngine(
                 continue
             }
             deferred.remove(handle)
-            if (!obj.isReady()) continue
+            if (!obj.isReady() || isLive(tether && port.info.isFuji, obj.storage, obj.handle)) continue
             val old = catalog.put(handle, obj)
             val addedEvent = announced.remove(handle)
             if (obj.sameObject(old)) {
@@ -579,7 +599,7 @@ internal class TransferEngine(
                     if (result.fresh) {
                         if (!session.closed) {
                             hub.received.value = ReceivedPhoto(result.photo, now())
-                            if (opts.autoPreview) hub.showLatest.value = result.photo.sha256
+                            if (opts.autoPreview && viewfinder == null) hub.showLatest.value = result.photo.sha256
                         }
                         if (opts.vibrate) imported()
                     }

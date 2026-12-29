@@ -51,10 +51,14 @@ private enum class Tab(@StringRes val titleRes: Int) {
         var viewing by rememberSaveable(launch) { mutableStateOf<String?>(null) }
         var disconnect by rememberSaveable(launch) { mutableStateOf(false) }
         val snack = remember { SnackbarHostState() }
-        LaunchedEffect(link.connected) {
+        var openedSession by rememberSaveable { mutableStateOf<Long?>(null) }
+        LaunchedEffect(link.connected, link.monitorSession) {
             if (!link.connected) {
                 if (tab == Tab.MONITOR) viewing = null
                 disconnect = false
+            } else if (link.monitorSession != null && link.monitorSession != openedSession) {
+                openedSession = link.monitorSession
+                vm.openMonitor()
             }
         }
         LaunchedEffect(notice) {
@@ -66,7 +70,8 @@ private enum class Tab(@StringRes val titleRes: Int) {
             val hash = latest ?: return@LaunchedEffect
             if (newest?.sha256 == hash) {
                 // Let users inspect the queue or adjust settings during a burst.
-                if (settings.autoPreview && link.connected && tab == Tab.HOME && sub.isEmpty()) viewing = hash
+                if (settings.autoPreview && link.connected && !link.liveSupported &&
+                    tab == Tab.HOME && sub.isEmpty() && viewing == null) viewing = hash
                 vm.viewed(hash)
             }
         }
