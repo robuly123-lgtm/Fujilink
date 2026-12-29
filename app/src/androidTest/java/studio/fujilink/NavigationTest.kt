@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.SystemClock
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.exifinterface.media.ExifInterface
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Before
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -25,8 +27,62 @@ import studio.fujilink.data.SOURCE_VERIFIED
 import studio.fujilink.ui.decodeViewfinder
 import studio.fujilink.usb.LiveFeed
 import studio.fujilink.usb.ReceivedPhoto
+import studio.fujilink.usb.SessionQueue
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+@RunWith(AndroidJUnit4::class)
+class StartupModeTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    private val app get() = ui.activity.application as Fujilink
+    private fun label(id: Int) = ui.activity.getString(id)
+
+    @Test fun launchSelectsBeforeUsbAndPreservesOtherImportPreferences() {
+        val original = app.prefs.state.value
+        val hub = app.hub
+        try {
+            app.prefs.edit { it.copy(mode = Mode.READER, readerRule = Selection.MANUAL, auto = false,
+                tetherRule = Selection.MANUAL, filter = Filter.RAF, autoPreview = false) }
+            hub.discover(explicit = true)
+            assertEquals(Phase.IDLE, hub.state.value.phase)
+            ui.onNodeWithText(label(R.string.mode_live)).assertIsDisplayed()
+            ui.onNodeWithText(label(R.string.mode_reader)).assertIsDisplayed()
+            ui.onNodeWithText(label(R.string.mode_instant)).assertIsDisplayed().performClick()
+            ui.onNodeWithText(label(R.string.status_disconnected)).assertIsDisplayed()
+            assertEquals(Mode.TETHER, app.prefs.state.value.mode)
+            assertFalse(app.prefs.state.value.useViewfinder)
+            ui.activityRule.scenario.recreate()
+            ui.onNodeWithText(label(R.string.status_disconnected)).assertIsDisplayed()
+            ui.onNodeWithContentDescription(label(R.string.action_more_tools)).performClick()
+            ui.onNodeWithText(label(R.string.tab_settings)).performScrollTo().performClick()
+            ui.onNodeWithText(label(R.string.instant_transfer_rules)).assertExists()
+            hub.state.value = LinkState(Phase.CONFIRM)
+            ui.onNodeWithText(label(R.string.risk_collect_only)).assertIsEnabled()
+            ui.onNodeWithText(label(R.string.risk_preview_cleanup)).assertDoesNotExist()
+            val session = SessionQueue("usb", Mode.TETHER, false)
+            hub.state.value = LinkState(Phase.READY, sessionMode = Mode.TETHER, monitorSession = session.monitorSession,
+                photosOnly = session.photosOnly)
+            ui.onNodeWithText(label(R.string.status_no_live_auto_preview)).assertIsDisplayed()
+            assertTrue(hub.monitoring.value)
+            hub.offerModes()
+            assertFalse(hub.choosingMode.value)
+            assertFalse(app.prefs.state.value.auto)
+            assertFalse(app.prefs.state.value.autoPreview)
+            assertEquals(Filter.RAF, app.prefs.state.value.filter)
+            hub.state.value = LinkState()
+            ui.onNodeWithContentDescription(label(R.string.choose_capture_mode)).performClick()
+            ui.onNodeWithText(label(R.string.mode_reader)).performClick()
+            ui.waitForIdle()
+            assertEquals(Mode.READER, app.prefs.state.value.mode)
+            assertEquals(Selection.MANUAL, app.prefs.state.value.rule)
+        } finally {
+            hub.state.value = LinkState()
+            app.prefs.edit { original }
+        }
+    }
+}
 
 @RunWith(AndroidJUnit4::class)
 class NavigationTest {
@@ -34,6 +90,11 @@ class NavigationTest {
 
     private val hub get() = (compose.activity.application as Fujilink).hub
     private fun s(@StringRes id: Int, vararg args: Any): String = compose.activity.getString(id, *args)
+
+    @Before fun selectMonitor() {
+        compose.onNodeWithText(s(R.string.mode_live)).performClick()
+        compose.waitForIdle()
+    }
 
     @Test fun launcherRequestsBothLandscapeDirectionsAndFitsConnectionControls() {
         hub.state.value = LinkState()
@@ -306,8 +367,8 @@ class NavigationTest {
         val original = app.prefs.state.value
         val file = File.createTempFile("exposure", ".jpg", compose.activity.cacheDir)
         try {
-            app.prefs.edit { it.copy(useViewfinder = false, autoPreview = true) }
-            val image = Bitmap.createBitmap(2400, 1600, Bitmap.Config.ARGB_8888)
+            app.prefs.edit { it.copy(useViewfinder = false, autoPreview = false, auto = false) }
+            val image = Bitmap.createBitmap(3000, 2000, Bitmap.Config.ARGB_8888)
             image.eraseColor(0xff335577.toInt())
             file.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
             image.recycle()
@@ -315,11 +376,18 @@ class NavigationTest {
                 setAttribute(ExifInterface.TAG_EXPOSURE_TIME, "0.004")
                 setAttribute(ExifInterface.TAG_F_NUMBER, "2.8")
                 setAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, "400")
+                val maker = ByteBuffer.allocate(30).order(ByteOrder.LITTLE_ENDIAN)
+                    .put("FUJIFILM".toByteArray()).putInt(12).putShort(1).putShort(0x1401)
+                    .putShort(3).putInt(1).putShort(0x600).putShort(0).putInt(0).array()
+                setAttribute(ExifInterface.TAG_MAKER_NOTE, String(maker, Charsets.US_ASCII))
                 saveAttributes()
             }
             val photo = Photo("exposure", file.toUri().toString(), "EXPOSURE.JPG", "EXPOSURE.JPG", "",
                 file.length(), 0, 0, 0, SOURCE_VERIFIED)
-            hub.state.value = LinkState(Phase.READY, sessionMode = Mode.TETHER, liveSupported = false)
+            val camera = CameraInfo("usb", "X-T5", "", "", emptySet(), emptySet(), emptyList(),
+                usbMode = 5, mediaRecord = 4, bufferFree = 8, isFuji = true)
+            hub.state.value = LinkState(Phase.READY, camera = camera, sessionMode = Mode.TETHER, liveSupported = false,
+                monitorSession = 43, photosOnly = true)
             hub.live.value = LiveFeed()
             hub.received.value = ReceivedPhoto(photo, SystemClock.elapsedRealtime())
             compose.waitUntil(5000) {
@@ -329,27 +397,107 @@ class NavigationTest {
             compose.onNodeWithText("ƒ/2.8").assertIsDisplayed()
             compose.onNodeWithText("ISO").assertIsDisplayed()
             compose.onNodeWithText("400").assertIsDisplayed()
-            compose.onNodeWithText(s(R.string.monitor_zoom_hint)).assertIsDisplayed()
+            compose.onNodeWithText("CLASSIC CHROME").assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.monitor_media_none)).assertIsDisplayed()
             compose.onNodeWithText(s(R.string.status_obtaining_live)).assertDoesNotExist()
             compose.onNodeWithText(s(R.string.live_view)).assertDoesNotExist()
-            compose.onNodeWithContentDescription(s(R.string.live_review_description, "EXPOSURE.JPG")).performClick()
+            val shot = compose.onNodeWithContentDescription(s(R.string.live_review_description, "EXPOSURE.JPG"))
+            val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+            val bounds = shot.fetchSemanticsNode().boundsInRoot
+            assertEquals("Photo canvas must fill the screen behind the controls", root, bounds)
+            fun assertPixels(filled: Boolean) {
+                val bitmap = shot.captureToImage().asAndroidBitmap()
+                val middle = bitmap.height / 2
+                assertTrue(Color.blue(bitmap.getPixel(bitmap.width / 2, middle)) > 90)
+                val edge = Color.blue(bitmap.getPixel(bitmap.width / 10, middle))
+                assertTrue("Unexpected side margin: filled=$filled, blue=$edge", if (filled) edge > 90 else edge < 10)
+            }
+            assertPixels(true)
+            compose.onNodeWithText(s(R.string.photo_fit)).performClick()
+            assertPixels(false)
+            val fitted = shot.fetchSemanticsNode().boundsInRoot
+            assertTrue(fitted.top >= compose.onNodeWithText("EXPOSURE.JPG").fetchSemanticsNode().boundsInRoot.bottom)
+            assertTrue(fitted.bottom <= compose.onNodeWithText(s(R.string.monitor_media_none)).fetchSemanticsNode().boundsInRoot.top)
+            compose.onNodeWithText(s(R.string.photo_fill)).performClick()
+            assertPixels(true)
+            shot.performTouchInput { doubleClick() }
+            shot.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "100%"))
+            shot.performTouchInput {
+                down(0, center - Offset(70f, 0f))
+                down(1, center + Offset(70f, 0f))
+                moveTo(0, center - Offset(130f, 0f))
+                moveTo(1, center + Offset(130f, 0f))
+                up(0)
+                up(1)
+            }
+            assertTrue(shot.fetchSemanticsNode().config[SemanticsProperties.StateDescription].removeSuffix("%").toInt() > 100)
+            compose.onNodeWithText(s(R.string.photo_fit)).performClick()
+            compose.onNodeWithText(s(R.string.photo_fill)).assertIsDisplayed()
+            shot.performClick()
             compose.waitUntil(5000) {
                 compose.onAllNodesWithContentDescription(s(R.string.content_photo_preview)).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("1/250 s").assertIsDisplayed()
             compose.onNodeWithText("ƒ/2.8").assertIsDisplayed()
+            compose.onNodeWithText("CLASSIC CHROME").assertIsDisplayed()
             val zoom = compose.onNodeWithContentDescription(s(R.string.content_photo_preview))
             zoom.performTouchInput { doubleClick() }
             zoom.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "100%"))
+            hub.received.value = ReceivedPhoto(photo.copy(sha256 = "next", original = "NEXT.JPG"), SystemClock.elapsedRealtime())
+            compose.onNodeWithText("EXPOSURE.JPG").assertIsDisplayed()
+            compose.onNodeWithText("NEXT.JPG").assertDoesNotExist()
             compose.onNodeWithContentDescription(s(R.string.action_close_preview)).performClick()
             compose.waitForIdle()
-            compose.onNodeWithText(s(R.string.monitor_zoom_hint)).assertIsDisplayed()
+            compose.onNodeWithText("NEXT.JPG").assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.photo_fill)).assertIsDisplayed()
+            hub.paused.value = true
+            hub.state.value = hub.state.value.copy(transferIssue = "USB test")
+            compose.onNodeWithText(s(R.string.monitor_issue_tasks, "USB test")).assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.transfer_paused_resume)).assertIsDisplayed().performClick()
+            compose.onNodeWithText(s(R.string.transfer_paused_resume)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(s(R.string.action_disconnect_connection)).performClick()
+            compose.onNodeWithText(s(R.string.disconnect_tether_message)).assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.action_cancel)).performClick()
         } finally {
+            hub.paused.value = false
             hub.progress.value = null
             hub.received.value = null
             hub.live.value = LiveFeed()
             hub.state.value = LinkState()
             app.prefs.edit { original }
+            file.delete()
+        }
+    }
+
+    @Test fun newCaptureUpdatesFullScreenAndMissingMetadataClearsPreviousShot() {
+        val file = File.createTempFile("newshot", ".jpg", compose.activity.cacheDir)
+        try {
+            val image = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
+            file.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            image.recycle()
+            hub.state.value = LinkState(Phase.READY, sessionMode = Mode.TETHER, monitorSession = 33, photosOnly = true)
+            for ((name, speed) in listOf("A.JPG" to "0.004", "B.JPG" to "0.001", "C.JPG" to null)) {
+                ExifInterface(file).apply {
+                    setAttribute(ExifInterface.TAG_EXPOSURE_TIME, speed)
+                    saveAttributes()
+                }
+                val p = Photo(name, file.toUri().toString(), name, name, "", file.length(), 0, 0, 0, SOURCE_VERIFIED)
+                hub.received.value = ReceivedPhoto(p, SystemClock.elapsedRealtime())
+                compose.onNodeWithText(name).assertIsDisplayed()
+                try {
+                    compose.waitUntil(5000) {
+                        compose.onAllNodesWithContentDescription(s(R.string.live_review_description, name)).fetchSemanticsNodes().isNotEmpty()
+                    }
+                } catch (e: ComposeTimeoutException) {
+                    throw AssertionError("Missing decoded preview of $name: ${compose.onRoot().printToString()}", e)
+                }
+                if (speed == null) compose.onAllNodesWithText("—", useUnmergedTree = true).assertCountEquals(4)
+                else compose.onNodeWithText(if (name == "A.JPG") "1/250 s" else "1/1000 s").assertIsDisplayed()
+                if (name != "A.JPG") compose.onNodeWithText("1/250 s").assertDoesNotExist()
+            }
+        } finally {
+            hub.received.value = null
+            hub.state.value = LinkState()
             file.delete()
         }
     }

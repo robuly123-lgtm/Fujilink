@@ -18,6 +18,7 @@ import studio.fujilink.core.*
 import studio.fujilink.data.Library
 import studio.fujilink.transfer.*
 import studio.fujilink.usb.*
+import java.io.DataInputStream
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -37,7 +38,10 @@ class BurstTimingTest {
         val arrivals = Channel<Int>(Channel.UNLIMITED)
         val reads = IntArray(11)
         val firstSeen = LongArray(11)
-        val bytes = Array(11) { index -> ByteArray(1024 * 1024 + 31) { (it + index).toByte() } }
+        val size = 1024 * 1024 + 31
+        // The pattern repeats every 256 bytes. Retain one USB block per handle so the
+        // test itself fits in a 16 MiB heap even when verifying the last original.
+        val blocks = Array(11) { index -> ByteArray(16384) { (it + index).toByte() } }
         val port = object : CameraPort {
             var last = 0
             override val info = CameraInfo("pair", "", "", "", emptySet(), emptySet(),
@@ -48,7 +52,7 @@ class BurstTimingTest {
                 if (firstSeen[handle] == 0L) firstSeen[handle] = SystemClock.elapsedRealtime()
                 val ext = if (handle % 2 == 0) "RAF" else "JPG"
                 return RemotePhoto("pair", 3, handle, 0, "FRAME${(handle + 1) / 2}.$ext",
-                    bytes[handle].size.toLong(), 1_740_000_000_000, 0, 0x3000, 100, 100, 0)
+                    size.toLong(), 1_740_000_000_000, 0, 0x3000, 100, 100, 0)
             }
             override fun thumb(photo: RemotePhoto) = null
             override suspend fun event(waitMs: Long): CameraEvent? {
@@ -60,8 +64,8 @@ class BurstTimingTest {
                 val h = photo.handle
                 check(SystemClock.elapsedRealtime() - firstSeen[h] >= 260)
                 reads[h]++
-                val data = bytes[h]
-                for (offset in data.indices step 16384) sink(data, offset, minOf(16384, data.size - offset))
+                val block = blocks[h]
+                for (offset in 0 until size step block.size) sink(block, 0, minOf(block.size, size - offset))
             }
             override fun close() {}
         }
@@ -86,11 +90,17 @@ class BurstTimingTest {
                     }
                 }
                 Log.i("FujilinkTest", "Pair timings (no USB) ms=$times, discovery gaps=$gaps")
+                val actual = ByteArray(size)
                 for (handle in 1..10) {
-                    val digest = MessageDigest.getInstance("SHA-256").digest(bytes[handle]).asHex()
+                    val expected = ByteArray(size) { (it + handle).toByte() }
+                    val digest = MessageDigest.getInstance("SHA-256").digest(expected).asHex()
                     val photo = requireNotNull(dao.byHash(digest))
                     assertEquals("源文件复读一致", photo.sourceCheck)
-                    assertArrayEquals(bytes[handle], resolver.openInputStream(photo.uri.toUri())!!.use { it.readBytes() })
+                    DataInputStream(resolver.openInputStream(photo.uri.toUri())!!).use {
+                        it.readFully(actual)
+                        assertEquals(-1, it.read())
+                    }
+                    assertArrayEquals(expected, actual)
                 }
                 assertTrue(dao.pending().isEmpty())
                 assertTrue(dao.tasks().first().isEmpty())

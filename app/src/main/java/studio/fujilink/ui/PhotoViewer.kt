@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -82,19 +83,23 @@ private fun DrawScope.drawFrame(
 
 @Composable private fun ExposureMetric(label: String, value: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Muted, fontSize = 11.sp)
-        Text(value, Modifier.padding(start = 4.dp), color = White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+        Text(value, Modifier.padding(start = 5.dp), color = White, fontSize = 14.sp, lineHeight = 18.sp,
+            fontWeight = FontWeight.SemiBold)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun ExposureStrip(frame: Frame?, modifier: Modifier = Modifier, vertical: Boolean = false) {
     val info = remember(frame) { exposureInfo(frame) }
     val shutter = stringResource(R.string.meta_shutter)
     val aperture = stringResource(R.string.meta_aperture)
-    val items = listOf(shutter to (info.shutter ?: "—"), aperture to (info.aperture ?: "—"), "ISO" to (info.iso ?: "—"))
+    val items = listOf(aperture to (info.aperture ?: "—"), shutter to (info.shutter ?: "—"),
+        "ISO" to (info.iso ?: "—"), stringResource(R.string.meta_film_simulation) to (info.film ?: "—"))
     if (vertical) Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         items.forEach { (label, value) -> ExposureMetric(label, value) }
-    } else Row(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    } else FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
         items.forEach { (label, value) -> ExposureMetric(label, value) }
     }
 }
@@ -177,12 +182,12 @@ private fun DrawScope.drawFrame(
             ExposureStrip(it, Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = if (controls) 70.dp else 14.dp)
                 .clip(ButtonShape).background(Color.Black.copy(.72f)).padding(horizontal = 10.dp, vertical = 6.dp))
         }
-        val slots = link.camera?.bufferFree
-        if (link.connected && link.sessionMode == Mode.TETHER && slots != null && slots <= 2) {
-            Text(stringResource(if (slots == 0) R.string.viewer_buffer_full else R.string.viewer_buffer_low, slots),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls) 78.dp else 18.dp)
-                    .background(Color.Black.copy(.8f), ButtonShape).padding(horizontal = 12.dp, vertical = 7.dp),
-                fontSize = 13.sp, color = Amber)
+        val camera = link.camera
+        if (link.connected && link.sessionMode == Mode.TETHER && camera != null) {
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (controls) 78.dp else 18.dp)
+                .background(Color.Black.copy(.8f), ButtonShape).padding(horizontal = 12.dp, vertical = 5.dp)) {
+                CameraWarning(camera, viewer = true)
+            }
         }
         if (controls) {
             Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(
@@ -282,18 +287,18 @@ private fun DrawScope.drawFrame(
     }
 }
 
-private data class Preview(val frame: Frame?, val loading: Boolean)
+internal data class Preview(val frame: Frame?, val loading: Boolean)
 
-@Composable private fun ZoomPhoto(
+@Composable internal fun ZoomPhoto(
     photo: Photo, preview: Preview, grid: Boolean, mask: Bitmap?, modifier: Modifier,
-    toggle: () -> Unit, swipe: (Int) -> Unit = {}
+    toggle: () -> Unit, fillScreen: Boolean = false, label: String? = null, swipe: (Int) -> Unit = {}
 ) {
     val resolver = LocalContext.current.contentResolver
     val click by rememberUpdatedState(toggle)
     val move by rememberUpdatedState(swipe)
     var viewport by remember { mutableStateOf(IntSize.Zero) }
-    var zoom by remember(photo.sha256, viewport) { mutableFloatStateOf(1f) }
-    var pan by remember(photo.sha256, viewport) { mutableStateOf(Offset.Zero) }
+    var zoom by remember(photo.sha256, viewport, fillScreen) { mutableFloatStateOf(1f) }
+    var pan by remember(photo.sha256, viewport, fillScreen) { mutableStateOf(Offset.Zero) }
     val frame = preview.frame
     if (frame == null) {
         Box(modifier.clickable(onClick = toggle).pointerInput(photo.sha256) {
@@ -311,16 +316,18 @@ private data class Preview(val frame: Frame?, val loading: Boolean)
         }
         return
     }
-    val fit = min(viewport.width.toFloat() / frame.displayWidth, viewport.height.toFloat() / frame.displayHeight)
-        .coerceIn(.00001f, 1f)
-    val nativeZoom = (1f / fit).coerceAtLeast(1f)
+    val widthScale = viewport.width.toFloat() / frame.displayWidth
+    val heightScale = viewport.height.toFloat() / frame.displayHeight
+    val fit = if (fillScreen) max(widthScale, heightScale).coerceAtLeast(.00001f)
+        else min(widthScale, heightScale).coerceIn(.00001f, 1f)
+    val nativeZoom = 1f / fit
     val center = Offset(viewport.width / 2f, viewport.height / 2f)
     fun bound(value: Offset, scale: Float): Offset {
         val x = max(0f, (frame.displayWidth * fit * scale - viewport.width)/2)
         val y = max(0f, (frame.displayHeight * fit * scale - viewport.height)/2)
         return Offset(value.x.coerceIn(-x,x), value.y.coerceIn(-y,y))
     }
-    val matrix = remember(frame, viewport, zoom, pan) {
+    val matrix = remember(frame, viewport, fit, zoom, pan) {
         frame.matrix(center.x + pan.x, center.y + pan.y, fit * zoom)
     }
     val tile by produceState<DetailTile?>(null, matrix, photo.sha256) {
@@ -340,37 +347,41 @@ private data class Preview(val frame: Frame?, val loading: Boolean)
             }
         }
     }
-    val previewDescription = stringResource(R.string.content_photo_preview)
+    val previewDescription = label ?: stringResource(R.string.content_photo_preview)
     Canvas(modifier.onSizeChanged { viewport = it }.clipToBounds()
         .semantics {
             contentDescription = previewDescription
+            onClick { click(); true }
             stateDescription = "${(fit * zoom * 100).roundToInt()}%"
         }
         .pointerInput(photo.sha256, viewport, fit) {
             detectTapGestures(
                 onTap = { click() },
                 onDoubleTap = { point ->
-                    if (zoom > 1.01f) { zoom = 1f; pan = Offset.Zero }
+                    if (abs(zoom - 1f) > .01f) { zoom = 1f; pan = Offset.Zero }
                     else {
                         zoom = nativeZoom
                         pan = bound((center - point) * (zoom - 1), zoom)
                     }
                 }
             )
-        }.pointerInput(photo.sha256, viewport, fit) {
+        }.pointerInput(photo.sha256, viewport, fit, fillScreen) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false)
                 var drag = Offset.Zero
                 var pinched = false
                 var magnified = zoom > 1.01f
+                var panning = false
                 do {
                     val event = awaitPointerEvent()
                     val pressed = event.changes.count { it.pressed }
                     if (pressed >= 2) pinched = true
                     val delta = event.calculatePan()
-                    if (pressed > 0 && (pinched || zoom > 1f)) {
+                    drag += delta
+                    if (drag.getDistance() > viewConfiguration.touchSlop) panning = true
+                    if (pressed > 0 && (pinched || (panning && (zoom > 1f || fillScreen)))) {
                         val previous = zoom
-                        val next = (previous * event.calculateZoom()).coerceIn(1f, max(8f, nativeZoom * 4))
+                        val next = (previous * event.calculateZoom()).coerceIn(min(1f, nativeZoom), max(8f, nativeZoom * 4))
                         val focal = event.calculateCentroid(useCurrent = false)
                         if (focal.isSpecified) {
                             pan = bound((pan + center - focal) * (next / previous) + focal - center + delta, next)
@@ -378,9 +389,9 @@ private data class Preview(val frame: Frame?, val loading: Boolean)
                             if (next > 1f) magnified = true
                         }
                         if (pinched || delta.getDistance() > 0) event.changes.forEach { it.consume() }
-                    } else drag += delta
+                    }
                 } while (event.changes.any { it.pressed })
-                if (!pinched && !magnified && abs(drag.x) > 54.dp.toPx() && abs(drag.x) > abs(drag.y)*1.5f)
+                if (!fillScreen && !pinched && !magnified && abs(drag.x) > 54.dp.toPx() && abs(drag.x) > abs(drag.y)*1.5f)
                     move(if (drag.x < 0) 1 else -1)
             }
         }) {

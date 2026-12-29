@@ -38,7 +38,11 @@ internal open class SessionQueue(
     val deviceName: String, val mode: Mode, val monitorRequested: Boolean = false,
 ) {
     // Keep the same launch across transport retries, even if the USB name is reused.
-    val monitorSession = if (mode == Mode.TETHER && monitorRequested) System.nanoTime() else null
+    val monitorSession = if (mode == Mode.TETHER) System.nanoTime() else null
+    val photosOnly = mode == Mode.TETHER && !monitorRequested
+    // Only handles awaiting classification survive a transport reopen, never a new connection.
+    val pendingCaptures = mutableSetOf<Int>()
+    var pendingCamera: String? = null
     val commands = Channel<Command>(Channel.UNLIMITED)
     val thumbs = Channel<ThumbRequest>(64)
     @Volatile var closed = false
@@ -71,6 +75,7 @@ internal class Connection(val usb: UsbDevice, mode: Mode, val consent: Consent?)
 internal class LinkHub(private val app: Fujilink) {
     val manager: UsbManager = app.getSystemService(UsbManager::class.java)
     val state = MutableStateFlow(LinkState())
+    val choosingMode = MutableStateFlow(true)
     val remote = MutableStateFlow<List<RemotePhoto>>(emptyList())
     val known = MutableStateFlow<Set<String>>(emptySet())
     val progress = MutableStateFlow<Progress?>(null)
@@ -122,7 +127,21 @@ internal class LinkHub(private val app: Fujilink) {
         it.deviceId == d.deviceId && it.vendorId == d.vendorId && it.productId == d.productId
     } == true
 
+    fun offerModes() {
+        if (active == null && pendingAction == null && state.value.phase in listOf(Phase.IDLE, Phase.ERROR))
+            choosingMode.value = true
+    }
+
+    fun chooseMode(mode: Mode, useViewfinder: Boolean) {
+        if (!choosingMode.value || active != null || pendingAction != null || state.value.phase == Phase.CONFIRM) return
+        app.prefs.edit { it.copy(mode = mode, useViewfinder = if (mode == Mode.TETHER) useViewfinder else it.useViewfinder) }
+        state.value = LinkState()
+        choosingMode.value = false
+        if (manager.deviceList.values.any { it.candidate() }) discover(explicit = true)
+    }
+
     fun discover(explicit: Boolean = false) {
+        if (choosingMode.value) return
         val previous = active?.usb ?: awaiting
         if (previous != null && !attached(previous)) {
             stop(tr(R.string.usb_detached_check_cable))
@@ -208,7 +227,8 @@ internal class LinkHub(private val app: Fujilink) {
         val mode = app.prefs.state.value.mode
         if (mode == Mode.TETHER && consent == null) return
         active = Connection(device, mode, consent)
-        state.value = LinkState(Phase.OPENING, device.deviceName, message = tr(R.string.usb_opening_session), sessionMode = mode)
+        state.value = LinkState(Phase.OPENING, device.deviceName, message = tr(R.string.usb_opening_session),
+            sessionMode = mode, photosOnly = active?.photosOnly == true)
         try {
             ContextCompat.startForegroundService(app, serviceIntent)
         } catch (_: Exception) {

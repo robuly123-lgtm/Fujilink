@@ -3,6 +3,7 @@ package studio.fujilink.ui
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -17,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -39,7 +41,13 @@ private enum class Tab(@StringRes val titleRes: Int) {
 @Composable internal fun FujilinkApp(vm: MainViewModel) {
     MaterialTheme(colorScheme = Scheme, shapes = CameraShapes) {
         val link by vm.link.collectAsStateWithLifecycle()
-        val settings by vm.settings.collectAsStateWithLifecycle()
+        val choosing by vm.choosingMode.collectAsStateWithLifecycle()
+        if (choosing) {
+            ModePicker(vm)
+            return@MaterialTheme
+        }
+        val saved by vm.settings.collectAsStateWithLifecycle()
+        val settings = saved.forSession(link.photosOnly && (link.connected || link.busy))
         val newest by vm.newest.collectAsStateWithLifecycle()
         val count by vm.count.collectAsStateWithLifecycle()
         val latest by vm.latest.collectAsStateWithLifecycle()
@@ -59,6 +67,7 @@ private enum class Tab(@StringRes val titleRes: Int) {
                 disconnect = false
             } else if (link.monitorSession != null && link.monitorSession != openedSession) {
                 openedSession = link.monitorSession
+                vm.fillCaptures.value = true
                 vm.openMonitor()
             }
         }
@@ -83,8 +92,12 @@ private enum class Tab(@StringRes val titleRes: Int) {
             if (viewing != null) {
                 val photos by vm.photos.collectAsStateWithLifecycle()
                 val hash = viewing!!
+                // A burst can advance received before the first Room list arrives.
+                val selected = remember(hash) {
+                    received?.photo?.takeIf { it.sha256 == hash } ?: newest?.takeIf { it.sha256 == hash }
+                }
                 val available = if (photos.any { it.sha256 == hash }) photos
-                    else listOfNotNull(newest, received?.photo).distinctBy { it.sha256 }
+                    else listOfNotNull(selected)
                 if (available.isNotEmpty()) {
                     PhotoViewer(vm, available, hash, { viewing = it }) { viewing = null }
                 } else {
@@ -167,6 +180,58 @@ private enum class Tab(@StringRes val titleRes: Int) {
     }
 }
 
+@Composable private fun ModePicker(vm: MainViewModel) {
+    ImmersiveBars()
+    Box(Modifier.fillMaxSize().background(Ink).windowInsetsPadding(WindowInsets.safeDrawing),
+        contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 800.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Fujilink", color = Green, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.choose_capture_mode), Modifier.padding(start = 16.dp),
+                    fontSize = 15.sp, color = White)
+            }
+            Spacer(Modifier.height(14.dp))
+            TwoColumns({
+                ModeCard(R.string.mode_instant, R.string.mode_instant_detail, Icons.Outlined.PhotoLibrary, true) {
+                    vm.chooseMode(Mode.TETHER, false)
+                }
+            }, {
+                ModeCard(R.string.mode_live, R.string.mode_live_detail, Icons.Outlined.CenterFocusStrong, false) {
+                    vm.chooseMode(Mode.TETHER, true)
+                }
+            })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.WarningAmber, null, Modifier.size(17.dp), tint = Amber)
+                Text(stringResource(R.string.start_card_warning), Modifier.weight(1f).padding(horizontal = 8.dp),
+                    fontSize = 12.sp, lineHeight = 17.sp, color = Amber)
+                TextButton({ vm.chooseMode(Mode.READER, false) }) {
+                    Icon(Icons.Outlined.SdCard, null, Modifier.size(18.dp))
+                    Text(stringResource(R.string.mode_reader), Modifier.padding(start = 6.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun ModeCard(@StringRes title: Int, @StringRes hint: Int, icon: ImageVector,
+                                 primary: Boolean, select: () -> Unit) {
+    Surface(onClick = select, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+        color = if (primary) Scheme.primaryContainer else Panel, shape = CardShape,
+        border = BorderStroke(1.dp, if (primary) Green else Divider)) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(26.dp), tint = Green)
+                Text(stringResource(title), Modifier.weight(1f).padding(start = 12.dp),
+                    color = White, fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
+                Icon(Icons.Outlined.ChevronRight, null, tint = Green)
+            }
+            Text(stringResource(hint), Modifier.padding(top = 10.dp), color = White,
+                fontSize = 13.sp, lineHeight = 19.sp, minLines = 2)
+        }
+    }
+}
+
 @Composable private fun MoreTools(current: Tab, count: Int, guide: (() -> Unit)? = null, select: (Tab) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val window = LocalWindowInfo.current.containerSize
@@ -227,7 +292,7 @@ private enum class Tab(@StringRes val titleRes: Int) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
                     Text(stringResource(R.string.risk_body),
                         color = White, fontSize = 15.sp, lineHeight = 21.sp)
-                    Text(stringResource(if (useViewfinder) R.string.risk_default_readonly else R.string.risk_viewfinder_off),
+                    Text(stringResource(if (monitor) R.string.risk_default_readonly else R.string.risk_viewfinder_off),
                         Modifier.padding(top = 6.dp), color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
                     if (monitor) {
                         CheckLine(stringResource(R.string.risk_preview_cleanup), previewCleanup) { previewCleanup = it; agreed = false }
@@ -238,7 +303,7 @@ private enum class Tab(@StringRes val titleRes: Int) {
                         Text(stringResource(if (advanced) R.string.risk_options_collapse else R.string.risk_options_expand))
                         Icon(if (advanced) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
                     }
-                    if (advanced || mirror || priority || !monitor) {
+                    if (advanced || mirror || priority || (useViewfinder && !monitor)) {
                         if (useViewfinder) CheckLine(stringResource(R.string.risk_request_live), monitor) { monitor = it; previewCleanup = false; agreed = false }
                         Text(stringResource(R.string.risk_write_warning), fontSize = 12.sp, color = Amber)
                         CheckLine(stringResource(R.string.risk_request_raw_jpeg), mirror) { mirror = it; agreed = false }

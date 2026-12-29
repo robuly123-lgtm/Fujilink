@@ -17,6 +17,7 @@ class MainActivity : ComponentActivity() {
     private val hub get() = (application as Fujilink).hub
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) hub.offerModes()
         val dark = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = dark, navigationBarStyle = dark)
         window.isNavigationBarContrastEnforced = false
@@ -33,6 +34,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN) hub.offerModes()
         if (intent.action == Intent.ACTION_MAIN || intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED)
             vm.openMonitor()
         hub.discover()

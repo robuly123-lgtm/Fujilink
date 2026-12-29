@@ -465,6 +465,161 @@ class PhotoStoreAndroidTest {
         }
     }
 
+    @Test fun photosOnlyVerifiesEachNewShotWithoutTouchingLiveSource() = runBlocking {
+        val shots = listOf(jpeg(0xff008811.toInt()), jpeg(0xff229933.toInt()))
+        val files = shots.mapIndexed { i, bytes -> remote("IMAGE$i.JPG", bytes.size.toLong(), i + 1) }
+        val captured = MutableStateFlow(0)
+        val hub = LinkHub(context as Fujilink)
+        val saved = opts.copy(mode = Mode.TETHER, tetherRule = Selection.MANUAL, auto = false, autoPreview = false,
+            filter = Filter.RAF, useViewfinder = false)
+        val runtime = TransferRuntime(hub, dao, store, MutableStateFlow(saved), {})
+        val session = SessionQueue("test", Mode.TETHER, false)
+        val port = object : Fixture(files[0], { _, _ -> error("unexpected stream") }) {
+            override val info = super.info.copy(isFuji = true, usbMode = 5,
+                stores = listOf(Store(3, "Still", null, null, volatile = true)))
+            override fun handles() = IntArray(captured.value) { it + 1 }
+            override fun inspect(handle: Int) = files[handle - 1]
+            override suspend fun stream(photo: RemotePhoto, sink: Sink) {
+                reads++
+                val source = shots[photo.handle - 1]
+                sink(source, 0, source.size)
+            }
+            override val viewfinder: LiveSource get() = error("unexpected live source")
+        }
+        hub.monitoring.value = true
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, session, port, {}, {}).run() }
+        try {
+            withTimeout(5000) { hub.state.first { it.phase == Phase.READY } }
+            assertTrue(hub.state.value.photosOnly)
+            assertFalse(hub.state.value.liveSupported)
+            assertNotNull(hub.state.value.monitorSession)
+            for (i in files.indices) {
+                captured.value = i + 1
+                val received = withTimeout(8000) { hub.received.first { it?.photo?.original == files[i].name } }!!.photo
+                assertEquals(SOURCE_VERIFIED, received.sourceCheck)
+                assertArrayEquals(shots[i], resolver.openInputStream(Uri.parse(received.uri))!!.use { it.readBytes() })
+                assertEquals((i + 1) * 2, port.reads)
+            }
+            assertEquals(2, dao.photos().first().size)
+            assertEquals(0, dao.queuedCount().first())
+            assertNull(hub.showLatest.value)
+            assertEquals(saved, runtime.settings.value)
+        } finally {
+            worker.cancelAndJoin()
+            session.close()
+        }
+    }
+
+    @Test fun transportRetryKeepsObservedVolatileShotWithoutImportingOldBaseline() = runBlocking {
+        val jpg = jpeg(0xff886633.toInt())
+        val entry = remote("NEW.JPG", jpg.size.toLong())
+        val hub = LinkHub(context as Fujilink)
+        val runtime = TransferRuntime(hub, dao, store, MutableStateFlow(opts.copy(mode = Mode.TETHER)), {})
+        val session = SessionQueue("test", Mode.TETHER, false)
+        val port = object : Fixture(entry, { sink, _ -> sink(jpg, 0, jpg.size) }) {
+            override val info = super.info.copy(isFuji = true, usbMode = 5,
+                stores = listOf(Store(3, "Still", null, null, volatile = true)))
+            var scans = 0
+            var interrupted = false
+            override fun handles() = if (++scans == 1) intArrayOf(2) else intArrayOf(2, entry.handle)
+            override fun inspect(handle: Int): RemotePhoto {
+                if (handle == 2) return entry.copy(handle = 2, name = "OLD.JPG")
+                if (!interrupted) {
+                    interrupted = true
+                    throw TransportLost("interrupted before queue commit")
+                }
+                return entry
+            }
+        }
+        val result = runCatching { withTimeout(5000) { TransferEngine(runtime, session, port, {}, {}).run() } }
+        assertTrue(result.exceptionOrNull() is TransportLost)
+        hub.state.value = hub.state.value.copy(phase = Phase.RECONNECTING)
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, session, port, {}, {}).run() }
+        try {
+            val saved = withTimeout(8000) { hub.received.first { it != null } }!!
+            assertEquals(entry.name, saved.photo.original)
+            assertEquals(2, port.reads)
+            assertEquals(1, dao.photos().first().size)
+            assertTrue(session.pendingCaptures.isEmpty())
+        } finally {
+            worker.cancelAndJoin()
+            session.close()
+        }
+    }
+
+    @Test fun reopenNeverPromotesOldCardFilesOrHandlesFromAnotherCamera() = runBlocking {
+        val baseline = remote("EXISTING.JPG", 512)
+        for (otherCamera in listOf(false, true)) {
+            val hub = LinkHub(context as Fujilink)
+            val runtime = TransferRuntime(hub, dao, store, MutableStateFlow(opts.copy(mode = Mode.TETHER)), {})
+            val session = SessionQueue("test", Mode.TETHER, false)
+            session.pendingCamera = if (otherCamera) "other-camera" else baseline.camera
+            session.pendingCaptures.add(baseline.handle)
+            val port = object : Fixture(baseline, { _, _ -> error("baseline file must not be read") }) {
+                override val info = super.info.copy(isFuji = true, usbMode = 5,
+                    stores = listOf(Store(3, "Still", null, null, volatile = otherCamera)))
+            }
+            val worker = launch(Dispatchers.IO) { TransferEngine(runtime, session, port, {}, {}).run() }
+            try {
+                withTimeout(5000) { hub.state.first { it.phase == Phase.READY } }
+                assertTrue(session.pendingCaptures.isEmpty())
+                assertEquals(0, dao.queuedCount().first())
+                assertEquals(0, port.reads)
+                assertNull(hub.received.value)
+            } finally {
+                worker.cancelAndJoin()
+                session.close()
+            }
+        }
+    }
+
+    @Test fun refusalCannotPublishAnUnconfirmedFirstReadOrAnUnverifiedCardCopy() = runBlocking {
+        val original = jpeg(0xff444455.toInt())
+        for (code in listOf(0x2009, 0xa001, 0xa002)) {
+            for (pass in 1..2) {
+                val p = remote("REFUSED${code}_$pass.JPG", original.size.toLong(), code + pass)
+                val port = object : Fixture(p, { sink, n ->
+                    sink(original, 0, original.size)
+                    if (n == pass) throw PtpRefused(Op.OBJECT, code)
+                }) {
+                    override val info = super.info.copy(stores = listOf(Store(3, "Still", null, null, volatile = pass == 1)))
+                }
+                assertTrue(runCatching { copy(port) }.exceptionOrNull() is PtpRefused)
+                assertEquals(pass, port.reads)
+                assertTrue(dao.photos().first().isEmpty())
+                assertTrue(dao.pending().isEmpty())
+                assertTrue(testRows().isEmpty())
+            }
+        }
+    }
+
+    @Test fun temporarySecondReadRefusalPreservesOnlyMatchingVolatileCopy() = runBlocking {
+        for (code in listOf(0x2009, 0xa001, 0xa002)) {
+            val original = jpeg(0xffa00000.toInt() + code)
+            val port = object : Fixture(remote("DSCF$code.JPG", original.size.toLong(), code), { sink, n ->
+                if (n == 2) throw PtpRefused(Op.OBJECT, code)
+                sink(original, 0, original.size)
+            }) {
+                override val info = super.info.copy(isFuji = true, usbMode = 5,
+                    stores = listOf(Store(3, "Still", null, null, volatile = true)))
+            }
+            val saved = copy(port, opts.copy(mode = Mode.TETHER, useViewfinder = false)).photo
+            assertEquals(2, port.reads)
+            assertEquals(if (code == 0x2009) SOURCE_UNAVAILABLE else SOURCE_BUSY, saved.sourceCheck)
+            assertArrayEquals(original, resolver.openInputStream(Uri.parse(saved.uri))!!.use { it.readBytes() })
+        }
+        assertEquals(3, testRows().size)
+        assertEquals(0, dao.queuedCount().first())
+        val bad = object : Fixture(remote("BAD.RAF", 8192), { sink, pass ->
+            sink(ByteArray(8192) { pass.toByte() }, 0, 8192)
+            if (pass == 2) throw PtpRefused(Op.OBJECT, 0xa002)
+        }) {
+            override val info = super.info.copy(stores = listOf(Store(3, "Still", null, null, volatile = true)))
+        }
+        assertTrue(runCatching { copy(bad) }.exceptionOrNull() is IntegrityError)
+        assertEquals(3, testRows().size)
+    }
+
     @Test fun volatileSourceLostOnSecondReadKeepsOnlyVerifiedFirstCopy() = runBlocking {
         val original = ByteArray(64 * 1024) { it.toByte() }
         val port = object : Fixture(remote("DSCF1030.RAF", original.size.toLong()), { sink, n ->

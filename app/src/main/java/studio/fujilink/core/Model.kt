@@ -45,6 +45,10 @@ data class Options(
     val forcePtp: Boolean = false,
 ) {
     val rule get() = if (mode == Mode.READER) readerRule else tetherRule
+    // A session choice must not overwrite the user's reader or live-view import preferences.
+    fun forSession(photosOnly: Boolean) = if (photosOnly)
+        copy(mode = Mode.TETHER, tetherRule = Selection.NEW, auto = true, filter = Filter.ALL,
+            useViewfinder = false, autoPreview = true) else this
     fun withRule(value: Selection) = if (mode == Mode.READER) copy(readerRule = value) else copy(tetherRule = value)
     fun accepts(photo: RemotePhoto, isNew: Boolean): Boolean =
         auto && rule != Selection.MANUAL && (isNew || rule == Selection.UNSEEN) &&
@@ -173,7 +177,7 @@ data class LinkState(
     val scanned: Int = 0, val total: Int = 0,
     val sessionMode: Mode? = null, val liveSupported: Boolean = false,
     val reason: String? = null, val suggestedMode: Mode? = null, val transferIssue: String? = null,
-    val monitorSession: Long? = null,
+    val monitorSession: Long? = null, val photosOnly: Boolean = false,
 ) {
     val connected get() = phase == Phase.SCANNING || phase == Phase.READY
     val busy get() = phase == Phase.PERMISSION || phase == Phase.OPENING || phase == Phase.RECONNECTING ||

@@ -64,9 +64,10 @@ internal class TransferEngine(
     private var knownChanged = true
     private var photosChanged = true
     private val tether = session.mode == Mode.TETHER
-    private val viewfinder = port.viewfinder.takeIf { session.monitorSession != null }
+    private val viewfinder = if (tether && session.monitorRequested) port.viewfinder else null
     private val monitor = LiveMonitor(viewfinder, { if (!session.closed) hub.live.value = it }, trace)
-    private var seenOptions = runtime.settings.value
+    private fun options() = runtime.settings.value.forSession(session.photosOnly)
+    private var seenOptions = options()
     private var nextScan = 0L
     private var scanBeforePreview = false
     private var nextStatus = 0L
@@ -91,6 +92,10 @@ internal class TransferEngine(
 
     suspend fun run() {
         val id = port.info.identity
+        if (session.pendingCamera != id) {
+            session.pendingCaptures.clear()
+            session.pendingCamera = id
+        }
         known.addAll(dao.knownKeys(id))
         hub.known.value = emptySet()
         hub.remote.value = emptyList()
@@ -112,7 +117,7 @@ internal class TransferEngine(
         unavailable?.let(trace)
         hub.state.update { if (session.closed) it else LinkState(Phase.SCANNING, session.deviceName, port.info,
             tr(R.string.engine_reading_camera), sessionMode = session.mode, liveSupported = viewfinder != null,
-            reason = unavailable, monitorSession = session.monitorSession) }
+            reason = unavailable, monitorSession = session.monitorSession, photosOnly = session.photosOnly) }
         updateIssue()
         nextStatus = now() + 12_000
         while (true) {
@@ -124,7 +129,7 @@ internal class TransferEngine(
                 outOfSpace = false
                 updateIssue()
             }
-            val opts = runtime.settings.value
+            val opts = options()
             if (opts.auto != seenOptions.auto || opts.filter != seenOptions.filter || opts.rule != seenOptions.rule) {
                 seenOptions = opts
                 catalog.values.chunked(128).forEach { enqueue(it, false) }
@@ -141,7 +146,7 @@ internal class TransferEngine(
             }
             if (dirty && (reading.isEmpty() || now() - lastUi >= 300)) publishCatalog()
             if (!dirty) publishGallery()
-            val currentOptions = runtime.settings.value
+            val currentOptions = options()
             val candidate = if (hub.paused.value) null else queue.values.firstOrNull { task ->
                 task.error == null && task.remote.sameObject(catalog[task.remote.handle]) &&
                     (task.manual || currentOptions.accepts(task.remote, task.newCapture))
@@ -302,11 +307,16 @@ internal class TransferEngine(
         updateCamera(port.info)
         total = handles.size
         val (added, removed) = index.diff(handles)
+        if (tether) {
+            if (initialScan && session.pendingCaptures.isNotEmpty()) session.pendingCaptures.retainAll(handles.toSet())
+            for (handle in added) if (index.isNew(handle)) session.pendingCaptures.add(handle)
+        }
         if (added.isNotEmpty() || removed.isNotEmpty() || initialScan) {
             trace("GetObjectHandles · +${added.size} / −${removed.size}")
             dirty = true
         }
         for (handle in removed) {
+            session.pendingCaptures.remove(handle)
             // A later shot can use the same volatile handle, size, name and time.
             // Do not trust the old key after a disappearance; compare actual bytes.
             catalog.remove(handle)?.let {
@@ -379,7 +389,7 @@ internal class TransferEngine(
             reading.remove(handle)
             if (tether && port.info.isFuji && handle == FUJI_LIVE_HANDLE) continue
             val obj = try { port.inspect(handle) } catch (e: PtpRefused) {
-                if (e.response !in setOf(0x2008, 0x200f, 0x2019, 0xa001, 0xa002)) throw e
+                if (e.response !in setOf(0x2008, 0x2009, 0x200f, 0x2019, 0xa001, 0xa002)) throw e
                 null
             }
             if (obj == null || (obj.kind() != null && !obj.isReady())) {
@@ -387,6 +397,7 @@ internal class TransferEngine(
                 if (count <= 10) deferred[handle] = (now() + minOf(count * 220L, 2000L)) to count
                 else {
                     deferred.remove(handle)
+                    session.pendingCaptures.remove(handle)
                     lastProblem = tr(R.string.problem_objects_unreadable)
                     updateIssue()
                     trace(tr(R.string.trace_object_unavailable))
@@ -399,6 +410,10 @@ internal class TransferEngine(
             }
             deferred.remove(handle)
             if (!obj.isReady() || isLive(tether && port.info.isFuji, obj.storage, obj.handle)) continue
+            // An interrupt can arrive before GetObjectInfo completes. A reopened engine's
+            // first scan is still a baseline, except for already observed volatile shots.
+            if (tether && handle in session.pendingCaptures &&
+                port.info.stores.any { it.volatile && it.id == obj.storage }) index.observed(handle)
             val old = catalog.put(handle, obj)
             val addedEvent = announced.remove(handle)
             if (obj.sameObject(old)) {
@@ -415,6 +430,7 @@ internal class TransferEngine(
             photosChanged = true
             if (old != null) {
                 index.observed(handle)
+                if (tether) session.pendingCaptures.add(handle)
                 val pending = queue[old.key()]
                 if (pending != null && pending.error == null) {
                     if (obj.isGrowingFrom(old)) {
@@ -429,11 +445,12 @@ internal class TransferEngine(
             batch.add(obj)
         }
         if (batch.isNotEmpty()) enqueue(batch, false)
+        for (handle in chunk) if (handle !in deferred) session.pendingCaptures.remove(handle)
         dirty = true
     }
 
     private suspend fun enqueue(items: List<RemotePhoto>, manual: Boolean) {
-        val opts = runtime.settings.value
+        val opts = options()
         val batch = ArrayList<TransferTask>()
         for (obj in items) {
             checkRunning()
@@ -505,6 +522,7 @@ internal class TransferEngine(
                 if (key != null && key != 0 && key != -1 && !(port.info.isFuji && key == FUJI_LIVE_HANDLE)) {
                     if (event.code != 0x4009) {
                         index.observed(key)
+                        if (tether) session.pendingCaptures.add(key)
                         if (event.code == 0x4002 && key in catalog) announced.add(key)
                     }
                     reading.add(key)
@@ -599,7 +617,8 @@ internal class TransferEngine(
                     if (result.fresh) {
                         if (!session.closed) {
                             hub.received.value = ReceivedPhoto(result.photo, now())
-                            if (opts.autoPreview && viewfinder == null) hub.showLatest.value = result.photo.sha256
+                            if (opts.autoPreview && viewfinder == null && !session.photosOnly)
+                                hub.showLatest.value = result.photo.sha256
                         }
                         if (opts.vibrate) imported()
                     }

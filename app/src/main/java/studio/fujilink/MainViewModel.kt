@@ -16,6 +16,12 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     private val app = application as Fujilink
     private val hub = app.hub
     val link = hub.state.asStateFlow()
+    val choosingMode = hub.choosingMode.asStateFlow()
+    fun offerModes() = hub.offerModes()
+    fun chooseMode(mode: Mode, live: Boolean) {
+        openMonitor()
+        hub.chooseMode(mode, live)
+    }
     val remote = hub.remote.asStateFlow()
     val known = hub.known.asStateFlow()
     val settings = app.prefs.state
@@ -26,6 +32,7 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     val latest = hub.showLatest.asStateFlow()
     val live = hub.live.asStateFlow()
     val received = hub.received.asStateFlow()
+    val fillCaptures = MutableStateFlow(true)
     private val launches = MutableStateFlow(0)
     val monitorLaunch = launches.asStateFlow()
     fun openMonitor() { launches.update { it + 1 } }

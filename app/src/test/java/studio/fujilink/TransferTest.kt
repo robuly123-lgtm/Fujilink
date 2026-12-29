@@ -22,6 +22,27 @@ class TransferTest {
 
     private val photo = RemotePhoto("body", 3, 42, 1, "DSCF0001.RAF", 46_000_000, 1254, 0, 0x3000, 7728, 5152, 256)
 
+    @Test fun photosOnlyOverridesOldRulesJustForThisSession() {
+        val saved = Options(mode = Mode.READER, readerRule = Selection.MANUAL, tetherRule = Selection.MANUAL,
+            auto = false, autoPreview = false, filter = Filter.RAF, readBackSource = false)
+        val q = SessionQueue("usb", Mode.TETHER)
+        val instant = saved.forSession(q.photosOnly)
+        assertNotNull(q.monitorSession)
+        assertFalse(q.monitorRequested)
+        assertTrue(instant.autoPreview)
+        assertFalse(instant.useViewfinder)
+        assertFalse(instant.readBackSource)
+        for (suffix in listOf("JPG", "RAF", "HIF", "HEIC", "HEIF")) {
+            val original = photo.copy(name = "TEST.$suffix")
+            assertTrue(instant.accepts(original, true))
+            assertFalse(instant.accepts(original, false))
+        }
+        assertSame(saved, saved.forSession(SessionQueue("usb", Mode.READER).photosOnly))
+        assertSame(saved, saved.forSession(SessionQueue("usb", Mode.TETHER, true).photosOnly))
+        assertFalse(saved.auto)
+        assertEquals(Selection.MANUAL, saved.readerRule)
+    }
+
     @Test fun photoPairsAndNonPhotos() {
         assertEquals(MediaKind.RAF, photo.kind())
         for (ext in listOf("JPG", "jpg", "JPEG", "Jpe")) assertEquals(MediaKind.JPEG, mediaKind("a.$ext"))

@@ -243,8 +243,13 @@ internal class PhotoStore(
                             sourceCheck = SOURCE_VERIFIED
                         }
                     } catch (e: PtpRefused) {
-                        if (!volatile || e.response !in setOf(0x2008, 0x200f, 0x2005, 0x2019)) throw e
-                        sourceCheck = if (e.response == 0x2019) SOURCE_BUSY else SOURCE_REFUSED
+                        if (!volatile) throw e
+                        sourceCheck = when (e.response) {
+                            0x2009 -> SOURCE_UNAVAILABLE
+                            0x2019, 0xa001, 0xa002 -> SOURCE_BUSY
+                            0x2008, 0x200f, 0x2005 -> SOURCE_REFUSED
+                            else -> throw e
+                        }
                     } catch (e: TransportLost) {
                         if (!volatile) throw e
                         sourceCheck = SOURCE_DISCONNECTED

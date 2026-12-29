@@ -134,9 +134,12 @@ import studio.fujilink.preview.PhotoDecoder
                 ProgressLine(progress, Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
             }
             HorizontalDivider(Modifier.padding(horizontal = 17.dp), color = Divider)
-            SwitchRow(stringResource(R.string.transfer_auto), opts.auto && opts.rule != Selection.MANUAL, Icons.Outlined.Bolt,
+            val instant = opts.mode == Mode.TETHER && !opts.useViewfinder
+            SwitchRow(stringResource(R.string.transfer_auto), instant || (opts.auto && opts.rule != Selection.MANUAL), Icons.Outlined.Bolt,
                 if (paused) stringResource(R.string.transfer_paused_open_queue)
-                else stringResource(R.string.transfer_mode_summary, stringResource(opts.rule.titleRes), stringResource(opts.filter.titleRes))) { enabled ->
+                else if (instant) stringResource(R.string.instant_transfer_rules)
+                else stringResource(R.string.transfer_mode_summary, stringResource(opts.rule.titleRes), stringResource(opts.filter.titleRes)),
+                enabled = !instant) { enabled ->
                 vm.edit {
                     if (enabled && it.rule == Selection.MANUAL) it.copy(auto = true)
                         .withRule(if (it.mode == Mode.TETHER) Selection.NEW else Selection.UNSEEN)

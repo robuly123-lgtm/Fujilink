@@ -60,6 +60,7 @@ internal data class Frame(
     val rotation: Int, val flip: Boolean, val exif: ExifInterface?,
     val rawSize: Pair<Int, Int>? = null
 ) {
+    val fujiNotes by lazy { readFujiNotes(exif?.getAttributeBytes(ExifInterface.TAG_MAKER_NOTE)) }
     val vertical get() = rotation == 90 || rotation == 270
     val displayWidth get() = if (vertical) height else width
     val displayHeight get() = if (vertical) width else height
@@ -168,7 +169,7 @@ internal object PhotoDecoder {
     catch (_: Exception) { null }
 }
 
-internal data class ExposureInfo(val shutter: String?, val aperture: String?, val iso: String?)
+internal data class ExposureInfo(val shutter: String?, val aperture: String?, val iso: String?, val film: String?)
 
 internal fun exposureInfo(frame: Frame?): ExposureInfo {
     val e = frame?.exif
@@ -178,9 +179,10 @@ internal fun exposureInfo(frame: Frame?): ExposureInfo {
     val shutter = number(ExifInterface.TAG_EXPOSURE_TIME)?.takeIf { it > 0 }?.let {
         if (it < 0.4) "1/${(1 / it).roundToInt()} s" else "${metric(it)} s"
     }
-    val aperture = number(ExifInterface.TAG_F_NUMBER)?.let { "ƒ/${metric(it)}" }
-    val iso = attr(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY) ?: attr("ISOSpeedRatings")
-    return ExposureInfo(shutter, aperture, iso)
+    val aperture = number(ExifInterface.TAG_F_NUMBER)?.takeIf { it > 0 }?.let { "ƒ/${metric(it)}" }
+    val iso = (attr(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY) ?: attr("ISOSpeedRatings"))
+        ?.takeIf { (it.toIntOrNull() ?: 0) > 0 }
+    return ExposureInfo(shutter, aperture, iso, frame?.fujiNotes?.film)
 }
 
 internal fun metadata(frame: Frame?, photo: Photo): List<Pair<String, String>> {
@@ -188,9 +190,8 @@ internal fun metadata(frame: Frame?, photo: Photo): List<Pair<String, String>> {
     fun attr(tag: String) = e?.getAttribute(tag)?.trim()?.takeIf { it.isNotBlank() }
     fun number(tag: String) = e?.getAttributeDouble(tag, Double.NaN)?.takeIf { it.isFinite() }
     fun metric(value: Double) = String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
-    val notes = readFujiNotes(e?.getAttributeBytes(ExifInterface.TAG_MAKER_NOTE))
     val exposure = exposureInfo(frame)
-    val wb = notes.balance ?: when (attr(ExifInterface.TAG_WHITE_BALANCE)) {
+    val wb = frame?.fujiNotes?.balance ?: when (attr(ExifInterface.TAG_WHITE_BALANCE)) {
         "0" -> tr(R.string.preview_wb_auto)
         "1" -> tr(R.string.preview_wb_manual)
         else -> null
@@ -206,7 +207,7 @@ internal fun metadata(frame: Frame?, photo: Photo): List<Pair<String, String>> {
         tr(R.string.meta_focal_length) to number(ExifInterface.TAG_FOCAL_LENGTH)?.let { "${metric(it)} mm" },
         tr(R.string.meta_exposure_compensation) to number(ExifInterface.TAG_EXPOSURE_BIAS_VALUE)?.let { "${metric(it)} EV" },
         tr(R.string.meta_white_balance) to wb,
-        tr(R.string.meta_film_simulation) to notes.film,
+        tr(R.string.meta_film_simulation) to exposure.film,
         tr(R.string.meta_captured) to (attr(ExifInterface.TAG_DATETIME_ORIGINAL) ?: displayDate(photo.takenAt)),
         tr(R.string.meta_resolution) to (if (extension(photo.original) == "RAF") frame?.rawSize?.let { "${it.first} × ${it.second}" }
             else dimensions),

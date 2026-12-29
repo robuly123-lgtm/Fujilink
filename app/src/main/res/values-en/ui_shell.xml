@@ -1,4 +1,12 @@
 <resources>
+    <string name="choose_capture_mode">Choose a shooting mode</string>
+    <string name="mode_instant">Shoot &amp; transfer</string>
+    <string name="mode_instant_detail">No live view. Shoot on the camera to transfer originals and see full-screen photos, exposure and film simulation.</string>
+    <string name="mode_live">Live monitor</string>
+    <string name="mode_live_detail">Live view over USB. Originals take priority. Resuming live view after a shot depends on the camera.</string>
+    <string name="start_card_warning">Tethering may skip the card. Test and check the phone and SD card.</string>
+    <string name="photo_fit">Fit photo</string>
+    <string name="photo_fill">Fill screen</string>
     <string name="tab_monitor">Monitor</string>
     <string name="tab_connection">Connection</string>
     <string name="tab_camera">Camera</string>
@@ -19,8 +27,8 @@
     <string name="disconnect_reader_message">The app will finish the current file and keep unfinished items in the queue. Wait until the session closes before turning off the camera and unplugging.</string>
     <string name="risk_title">Tethered capture may not save to card</string>
     <string name="risk_body">Set the camera to USB TETHER SHOOTING AUTO, not FIXED. Photos kept only in the buffer can be lost on disconnect, power-off or when the buffer fills.</string>
-    <string name="risk_default_readonly">Read-only live view starts by default when connected. It pauses for original transfers and resumes automatically. Take a test shot and check the SD card.</string>
-    <string name="risk_viewfinder_off">Viewfinder is off in Settings: this session will not request live view. It will only receive new camera originals automatically and show the latest photo with shutter, aperture and ISO on Monitor. Take a test shot and check the SD card.</string>
+    <string name="risk_default_readonly">Live monitor starts read-only and tries to resume after each transfer. If the camera refuses, disconnect safely and choose Shoot &amp; transfer.</string>
+    <string name="risk_viewfinder_off">Shoot &amp; transfer: no live view. All supported new originals transfer automatically and appear full screen after verification. This session overrides manual, format and preview preferences. Test and check the card.</string>
     <string name="risk_preview_cleanup">Live view: allow clearing this session\'s temporary preview</string>
     <string name="risk_preview_cleanup_note">Clears only 0x80000001 in the X-T5 live area; originals are never deleted. Without this, some cameras return only a single frame.</string>
     <string name="risk_options_collapse">Hide X-T5 options</string>

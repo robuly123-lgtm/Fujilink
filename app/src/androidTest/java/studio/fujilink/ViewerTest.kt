@@ -3,9 +3,16 @@ package studio.fujilink
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -14,13 +21,51 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import studio.fujilink.core.*
 import studio.fujilink.data.Photo
+import studio.fujilink.data.SOURCE_BUSY
+import studio.fujilink.ui.MonitorScreen
 import studio.fujilink.ui.PhotoViewer
+import studio.fujilink.usb.ReceivedPhoto
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class ViewerTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun cardAndSourceWarningsStayVisibleOnCompactPhotoScreen() {
+        ui.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+        ui.waitUntil(5000) { ui.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        val app = ui.activity.application as Fujilink
+        val vm = MainViewModel(app)
+        val f = File.createTempFile("compact", ".jpg", ui.activity.cacheDir)
+        try {
+            val b = Bitmap.createBitmap(480, 320, Bitmap.Config.ARGB_8888)
+            f.outputStream().use { check(b.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            b.recycle()
+            val p = Photo("file", f.toUri().toString(), "FILE.JPG", "FILE.JPG", "", f.length(), 0, 0, 0, SOURCE_BUSY)
+            val camera = CameraInfo("test", "X-T5", "", "", emptySet(), emptySet(), emptyList(),
+                usbMode = 5, mediaRecord = 4, bufferFree = 10, isFuji = true)
+            val link = LinkState(Phase.READY, camera = camera, sessionMode = Mode.TETHER, photosOnly = true)
+            ui.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                    Box(Modifier.requiredSize(640.dp, 320.dp)) {
+                        MonitorScreen(vm, link, Options().forSession(true), {}, {}, {}, {}, {})
+                    }
+                }
+            }
+            val warning = ui.onNodeWithText(app.getString(R.string.monitor_media_none))
+            warning.assertIsDisplayed()
+            app.hub.received.value = ReceivedPhoto(p, SystemClock.elapsedRealtime())
+            ui.onNodeWithText("FILE.JPG").assertIsDisplayed()
+            ui.onNodeWithText(app.getString(R.string.source_busy)).assertIsDisplayed()
+            warning.assertIsDisplayed()
+            ui.onNodeWithText(app.getString(R.string.meta_film_simulation)).assertIsDisplayed()
+        } finally {
+            app.hub.received.value = null
+            f.delete()
+        }
+    }
 
     @Test fun previewZoomSwipeAndToolsWorkOnLocalJpeg() {
         ui.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }

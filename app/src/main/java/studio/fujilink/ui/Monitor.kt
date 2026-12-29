@@ -83,6 +83,29 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     preview: (String) -> Unit, gallery: () -> Unit, tasks: () -> Unit, menu: @Composable () -> Unit,
 ) {
     ImmersiveBars()
+    val view = LocalView.current
+    LifecycleResumeEffect(vm, link.connected) {
+        val old = view.keepScreenOn
+        if (link.connected) view.keepScreenOn = true
+        vm.monitoring(true)
+        onPauseOrDispose {
+            vm.monitoring(false)
+            view.keepScreenOn = old
+        }
+    }
+    if (link.photosOnly && link.phase == Phase.READY) {
+        val latest by vm.received.collectAsStateWithLifecycle()
+        val photo = latest?.photo
+        if (photo != null) {
+            val progress by vm.progress.collectAsStateWithLifecycle()
+            val paused by vm.paused.collectAsStateWithLifecycle()
+            // Replace the canvas, gesture handlers and metadata as a single unit.
+            key(photo.sha256) {
+                InstantPhoto(vm, photo, link, progress, paused, disconnect, preview, tasks, menu)
+            }
+            return
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)) {
         MonitorContent(vm, link, opts, disconnect, preview, gallery, tasks, menu)
     }
@@ -95,16 +118,6 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     vm: MainViewModel, link: LinkState, opts: Options, disconnect: () -> Unit,
     preview: (String) -> Unit, gallery: () -> Unit, tasks: () -> Unit, menu: @Composable () -> Unit,
 ) {
-    val view = LocalView.current
-    LifecycleResumeEffect(vm, link.connected) {
-        val old = view.keepScreenOn
-        if (link.connected) view.keepScreenOn = true
-        vm.monitoring(true)
-        onPauseOrDispose {
-            vm.monitoring(false)
-            view.keepScreenOn = old
-        }
-    }
     val feed by vm.live.collectAsStateWithLifecycle()
     val latest by vm.received.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
@@ -113,7 +126,7 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     val ready = link.phase == Phase.READY
     val viewfinder = tether && link.liveSupported
     val input = feed.takeIf { ready && tether && progress == null }
-    val shot = latest?.takeIf { opts.autoPreview && ready }
+    val shot = latest?.takeIf { !link.photosOnly && opts.autoPreview && ready }
     var recent by remember(shot) {
         mutableStateOf(shot != null && SystemClock.elapsedRealtime() < shot.at + 2500)
     }
@@ -157,6 +170,16 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
                 if (tether) disconnect else vm::disconnect, null, gallery, vm::mode)
         }
         Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 10.dp + endInset)) { menu() }
+        if (!link.busy && link.phase != Phase.CONFIRM) {
+            TextButton(vm::offerModes, Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 4.dp)) {
+                Text(stringResource(when {
+                    opts.mode == Mode.READER -> R.string.mode_reader
+                    opts.useViewfinder -> R.string.mode_live
+                    else -> R.string.mode_instant
+                }))
+                Icon(Icons.Outlined.ExpandMore, stringResource(R.string.choose_capture_mode))
+            }
+        }
         return
     }
     val split = maxWidth > maxHeight && maxWidth >= 500.dp
@@ -233,6 +256,7 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
                 photo?.sourceIncomplete() == true -> R.string.verified_disk_only
                 photo != null -> R.string.verified_original
                 showLive -> R.string.live_view
+                link.photosOnly -> R.string.mode_instant
                 tether -> R.string.mode_tether
                 else -> R.string.mode_reader
             }), Modifier.padding(start = 7.dp), color = White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -295,6 +319,69 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     }
 }
 
+@Composable private fun InstantPhoto(
+    vm: MainViewModel, photo: Photo, link: LinkState, progress: Progress?, paused: Boolean,
+    disconnect: () -> Unit, preview: (String) -> Unit, tasks: () -> Unit, menu: @Composable () -> Unit
+) {
+    val resolver = LocalContext.current.contentResolver
+    val fill by vm.fillCaptures.collectAsStateWithLifecycle()
+    val image by produceState(Preview(null, true)) { value = Preview(PhotoDecoder.frame(resolver, photo), false) }
+    val open = { preview(photo.sha256) }
+    val shade = Color.Black.copy(.76f)
+    val picture: @Composable (Modifier) -> Unit = { modifier ->
+        ZoomPhoto(photo, image, false, null, modifier, open, fillScreen = fill,
+            label = stringResource(R.string.live_review_description, photo.original))
+    }
+    val controls: @Composable ColumnScope.() -> Unit = {
+        Row(Modifier.fillMaxWidth().background(shade)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(disconnect) {
+                Text(stringResource(if (photo.sourceIncomplete()) R.string.verified_disk_only else R.string.verified_original),
+                    color = if (photo.sourceIncomplete()) Amber else Green, fontSize = 13.sp)
+                Icon(Icons.Outlined.ExpandMore, stringResource(R.string.action_disconnect_connection), Modifier.size(18.dp))
+            }
+            Text(photo.original, Modifier.weight(1f).clickable(onClick = open).padding(horizontal = 8.dp),
+                color = White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton({ vm.fillCaptures.value = !fill }) {
+                Icon(if (fill) Icons.Outlined.FitScreen else Icons.Outlined.Fullscreen, null, Modifier.size(18.dp))
+                Text(stringResource(if (fill) R.string.photo_fit else R.string.photo_fill), Modifier.padding(start = 5.dp))
+            }
+            menu()
+        }
+        if (fill) Spacer(Modifier.weight(1f))
+        else picture(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)))
+        Column(Modifier.fillMaxWidth().background(shade)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(horizontal = 12.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            link.camera?.let { CameraWarning(it) }
+            if (progress != null) {
+                val percent = progress.ratio?.let { "  ${(it * 100).toInt()}%" }.orEmpty()
+                Text("${progress.name}  ·  ${stringResource(progress.stage.titleRes)}$percent",
+                    Modifier.clickable(onClick = tasks), fontSize = 12.sp, lineHeight = 16.sp, color = White,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ProgressLine(progress)
+            }
+            link.transferIssue?.let {
+                Text(stringResource(R.string.monitor_issue_tasks, it), Modifier.clickable(onClick = tasks),
+                    color = Amber, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (paused) Text(stringResource(R.string.transfer_paused_resume), Modifier.clickable(onClick = vm::pause),
+                color = Green, fontSize = 13.sp, lineHeight = 18.sp)
+            if (photo.sourceIncomplete()) Text(localizedSourceCheck(photo.sourceCheck), color = Amber,
+                fontSize = 12.sp, lineHeight = 16.sp)
+            ExposureStrip(image.frame)
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        // Fill can extend behind the overlays. Fit keeps all four edges unobstructed.
+        if (fill) picture(Modifier.fillMaxSize())
+        Column(Modifier.fillMaxSize(), content = controls)
+    }
+}
+
 @Composable private fun SavedThumbnail(photo: Photo, preview: (String) -> Unit, modifier: Modifier) {
     val description = stringResource(R.string.live_review_description, photo.original)
     key(photo.sha256) {
@@ -313,17 +400,22 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     }
 }
 
-@Composable private fun CameraWarning(camera: CameraInfo) {
+@Composable internal fun CameraWarning(camera: CameraInfo, viewer: Boolean = false) {
+    val buffer = when {
+        camera.bufferFree == 0 -> stringResource(if (viewer) R.string.viewer_buffer_full else R.string.monitor_buffer_full)
+        camera.bufferFree != null && camera.bufferFree <= 2 ->
+            stringResource(if (viewer) R.string.viewer_buffer_low else R.string.monitor_buffer_low, camera.bufferFree)
+        else -> null
+    }
     val warning = when {
-        camera.bufferFree == 0 -> stringResource(R.string.monitor_buffer_full)
-        camera.bufferFree != null && camera.bufferFree <= 2 -> stringResource(R.string.monitor_buffer_low, camera.bufferFree)
         camera.mediaRecord == 4 -> stringResource(R.string.monitor_media_none)
         camera.mediaRecord == 3 -> stringResource(R.string.monitor_media_jpeg)
         camera.mediaRecord == 2 -> stringResource(R.string.monitor_media_raw)
         camera.mediaRecord == 1 -> stringResource(R.string.monitor_media_raw_jpeg)
         else -> stringResource(R.string.monitor_media_unknown)
     }
-    Text(warning + if (camera.priority == 2) stringResource(R.string.monitor_priority_usb) else "",
+    Text(listOfNotNull(buffer, warning).joinToString(" · ") +
+        if (camera.priority == 2) stringResource(R.string.monitor_priority_usb) else "",
         color = Amber, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
 }
 

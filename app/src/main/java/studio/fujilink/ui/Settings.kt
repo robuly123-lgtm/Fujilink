@@ -48,6 +48,7 @@ import studio.fujilink.core.*
 
 @Composable internal fun SettingsPage(vm: MainViewModel, opts: Options, link: LinkState, guide: () -> Unit, debug: () -> Unit) {
     var editing by remember { mutableStateOf("") }
+    val instant = opts.mode == Mode.TETHER && !opts.useViewfinder
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         TwoColumns({
             Section(stringResource(R.string.settings_section_viewfinder))
@@ -59,15 +60,22 @@ import studio.fujilink.core.*
             }
             Section(stringResource(R.string.settings_section_transfer, stringResource(opts.mode.titleRes)))
             PanelBox {
-                Item(stringResource(R.string.settings_import_range), stringResource(opts.rule.titleRes)) { editing = "range" }
-                Rule()
-                Item(stringResource(R.string.settings_auto_formats), stringResource(opts.filter.titleRes)) { editing = "filter" }
+                if (instant) {
+                    Text(stringResource(R.string.instant_transfer_rules), Modifier.padding(16.dp),
+                        color = Green, fontSize = 13.sp, lineHeight = 18.sp)
+                } else {
+                    Item(stringResource(R.string.settings_import_range), stringResource(opts.rule.titleRes)) { editing = "range" }
+                    Rule()
+                    Item(stringResource(R.string.settings_auto_formats), stringResource(opts.filter.titleRes)) { editing = "filter" }
+                }
                 Rule()
                 Item(stringResource(R.string.settings_save_folder), "Pictures/${opts.folder}/") { editing = "path" }
             }
             Section(stringResource(R.string.settings_section_after))
             PanelBox {
-                SwitchRow(stringResource(R.string.settings_auto_preview), opts.autoPreview) { b -> vm.edit { it.copy(autoPreview = b) } }
+                SwitchRow(stringResource(R.string.settings_auto_preview), instant || opts.autoPreview, enabled = !instant) { b ->
+                    vm.edit { it.copy(autoPreview = b) }
+                }
                 Rule()
                 SwitchRow(stringResource(R.string.settings_vibrate), opts.vibrate) { b -> vm.edit { it.copy(vibrate = b) } }
                 Rule()

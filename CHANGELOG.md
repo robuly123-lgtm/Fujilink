@@ -1,5 +1,23 @@
 # Changelog / 更新日志
 
+## 1.3.0 — 2026-12-30
+
+### 中文
+
+- 打开应用先选 **即拍即传** 或 **实时监看**，也可独立读卡。已连接时返回应用不会切换模式；断开后点左上角可重选。两种联机方式都要逐次确认写卡风险。
+- **即拍即传** 不请求取景或清理。等待目录扫描完成后用机身快门拍照，新拍的所有支持格式会自动传到手机。旧的手动导入、格式过滤和关闭预览设置不会阻止本次收图，其他模式保留原设置。暂停仍有效。
+- 校验后最新照片直接铺满横屏，保留写卡、缓存和校验提示。点「显示完整」查看全部构图，双指缩放、拖动或双击到 100%。光圈、快门、ISO 和胶片模拟来自照片 EXIF 与富士 MakerNote，缺失显示 `—`。RAF 使用内嵌 JPEG 预览。显示裁切和缩放均不改动原图。
+- 改善同一次连接中发现新照片后、入队前发生通信中断时的恢复。易失源复读遇到对象消失或暂时拒绝时，仅在首遍完整、落盘一致且无内容冲突时保留手机副本，并明确标注复读未完成。
+- X-T5 实时取景仍可能被机身拒绝。联机可能不写卡，请先试拍验卡；停拍、等校验完成、在应用内安全断开，确认会话关闭再关机拔线。
+
+### English
+
+- Choose **Shoot & transfer** or **Live monitor** at launch. Card import remains separate. Returning to an active connection keeps its mode. Disconnect safely and tap the top-left mode to switch. Each tethered session requires confirmation of the card risk.
+- **Shoot & transfer** sends no live-view or preview-cleanup requests. After the initial scan, use the camera shutter. All supported new originals transfer automatically. Manual import, format filters and disabled previews from other modes are temporarily overridden. Their settings and an explicit pause are preserved.
+- Each verified photo fills the screen with card, buffer and verification status. Tap **Fit photo** for the entire frame, pinch, drag or double-tap for 100%. Aperture, shutter, ISO and film simulation come from EXIF and Fujifilm MakerNotes. Unavailable fields show `—`. RAF uses its embedded JPEG. Display cropping and zoom leave the original untouched.
+- A transport retry can recover a newly detected volatile shot interrupted before queue insertion. If the volatile source disappears or temporarily refuses a second read, a complete first copy is kept only after matching disk verification and conflict checks. Incomplete source checks are labeled.
+- The X-T5 may still refuse live view. Tethering may skip the SD card. Test the card, stop shooting, wait for verification and disconnect safely in the app before powering off and unplugging.
+
 ## 1.2.0 — 2026-12-29
 
 ### 中文
