@@ -9,6 +9,8 @@ import studio.fujilink.core.tr
 internal interface LiveSource {
     /** True only when the previous object's release was acknowledged before this frame. */
     val newObjectPerRead: Boolean get() = false
+    /** True only when this session is still allowed to clear the transient preview object. */
+    val previewCleanupActive: Boolean get() = false
     fun read(): ByteArray?
     fun stop()
 }
@@ -85,7 +87,11 @@ internal class LiveMonitor(
                 deadline = now + 2500
                 publish(LiveFeed(frame, now))
             } else if (now >= deadline) {
-                problem(tr(if (previous == null) R.string.live_no_frame else R.string.live_stale_cleared))
+                problem(tr(when {
+                    previous == null -> R.string.live_no_frame
+                    source.previewCleanupActive -> R.string.live_stale_cleared
+                    else -> R.string.live_stale_readonly
+                }))
             }
         } catch (e: TransportLost) {
             throw e

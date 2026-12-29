@@ -69,6 +69,7 @@
     <string name="live_stop_unconfirmed">Camera did not confirm ending live view. Check originals, then reconnect safely.</string>
     <string name="live_no_frame">Camera provided no live view frame. Exit the camera menu or playback.</string>
     <string name="live_stale_cleared">Live view stopped refreshing; old frame hidden</string>
+    <string name="live_stale_readonly">Live view did not refresh: temporary preview cleanup is not active (not authorized or refused by the camera), and some bodies provide only one frame. Disconnect safely and grant that option for continuous live view.</string>
     <string name="live_unavailable_prefix">Live view unavailable: %1$s</string>
     <string name="usb_mtp_connection_failed">Cannot obtain a USB connection</string>
     <string name="usb_mtp_open_failed">Android MtpDevice failed to open</string>
@@ -88,12 +89,13 @@
     <string name="ptp_refused_no_session">Session not open</string>
     <string name="ptp_refused_operation">Operation not supported</string>
     <string name="ptp_refused_object">Photo object unavailable</string>
+    <string name="ptp_refused_not_found">Camera did not find that object; it may not be ready yet</string>
     <string name="ptp_refused_property">Property not supported</string>
     <string name="ptp_refused_access">Camera denied access</string>
     <string name="ptp_refused_busy">Camera busy</string>
     <string name="ptp_refused_occupied">Session already in use</string>
     <string name="ptp_refused_menu">Exit menus or playback and briefly press the camera shutter to return to shooting</string>
-    <string name="ptp_refused_switch">Camera refused the switch. Check the original in the temporary buffer first.</string>
+    <string name="ptp_refused_switch">Camera temporarily refused this operation. Try again shortly.</string>
     <string name="ptp_refused_unaccepted">Camera did not accept the request</string>
     <string name="ptp_session_interrupted">PTP session interrupted</string>
     <string name="usb_bulk_write_interrupted">USB bulk write interrupted</string>
@@ -112,6 +114,8 @@
     <string name="live_state_changed">Camera live view state changed. Check the connection.</string>
     <string name="live_start_refused">Camera refused to start live view. Exit the camera menu or playback, briefly press the shutter to return to shooting, then retry.</string>
     <string name="ptp_trace_live_requested">X-T5 · Live view requested</string>
+    <string name="ptp_trace_live_cleanup_allowed">X-T5 · Temporary preview cleanup of 0x80000001 is allowed for this session</string>
+    <string name="ptp_trace_live_first_frame">X-T5 · First live-view frame received · %1$d B</string>
     <string name="live_object_wrong_store">Live object is not in the camera preview area. Live view stopped.</string>
     <string name="live_object_bad_format">Unexpected live object format. Live view stopped.</string>
     <string name="live_frame_size_invalid">Invalid camera live view frame size</string>

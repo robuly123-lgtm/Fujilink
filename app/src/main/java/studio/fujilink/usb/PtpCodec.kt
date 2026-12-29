@@ -238,6 +238,7 @@ internal class PtpRefused(val operation: Int, val response: Int) :
         0x2003 -> R.string.ptp_refused_no_session
         0x2005 -> R.string.ptp_refused_operation
         0x2008 -> R.string.ptp_refused_object
+        0x2009 -> R.string.ptp_refused_not_found
         0x200a -> R.string.ptp_refused_property
         0x200f -> R.string.ptp_refused_access
         0x2019 -> R.string.ptp_refused_busy

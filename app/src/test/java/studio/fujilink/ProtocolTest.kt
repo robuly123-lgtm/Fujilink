@@ -335,6 +335,75 @@ class ProtocolTest {
             "10000000010018100600000001000000", "0c0000000100031007000000"), wire.sent.map { it.asHex() })
     }
 
+    @Test fun previewHandleCanAppearAfterCaptureStartAndAfterCleanup() {
+        val wire = Packets()
+        wire.received.addAll(listOf(ok(0), ok(1)))
+        wire.frame(2)
+        wire.received.add(ok(4))
+        wire.received.add(header(3, 0x2009, 5))
+        wire.frame(6)
+        wire.received.add(ok(8))
+        wire.received.addAll(listOf(ok(9), ok(10)))
+        val pipe = PtpPipe(wire, Consent(monitor = true, previewCleanup = true)) {}
+        pipe.open()
+        val source = pipe.xt5Viewfinder(XT5_TETHER_PID, device, camera)!!
+        assertArrayEquals(jpeg, source.read())
+        assertNull(source.read())
+        assertTrue(source.previewCleanupActive)
+        assertArrayEquals(jpeg, source.read())
+        assertTrue(source.newObjectPerRead)
+        assertTrue(pipe.close())
+        assertEquals(2, wire.sent.count { little(it).getShort(6).toInt() == Op.DELETE })
+    }
+
+    @Test fun transientStopRefusalRetriesSameCaptureAndAllowsNextStart() {
+        val wire = Packets()
+        wire.received.addAll(listOf(ok(0), ok(1)))
+        wire.frame(2)
+        wire.received.add(ok(4))
+        wire.received.addAll(listOf(header(3, 0xa002, 5), ok(6), ok(7)))
+        val pauses = mutableListOf<Long>()
+        val pipe = PtpPipe(wire, Consent(monitor = true, previewCleanup = true), pause = pauses::add) {}
+        pipe.open()
+        val source = pipe.xt5Viewfinder(XT5_TETHER_PID, device, camera)!!
+        assertArrayEquals(jpeg, source.read())
+        source.stop()
+        assertEquals(listOf(100L), pauses)
+        val stops = wire.sent.filter { little(it).getShort(6).toInt() == 0x1018 }
+        assertEquals(2, stops.size)
+        assertTrue(stops.all { little(it).getInt(12) == 1 })
+        assertTrue(pipe.close())
+    }
+
+    @Test fun unconfirmedStopBlocksRestartAndDoesNotClaimSessionClosed() {
+        val wire = Packets()
+        wire.received.addAll(listOf(ok(0), ok(1)))
+        wire.frame(2)
+        wire.received.add(ok(4))
+        for (tx in 5..9) wire.received.add(header(3, 0xa002, tx))
+        for (tx in 10..14) wire.received.add(header(3, 0xa002, tx))
+        wire.received.add(ok(15))
+        val pauses = mutableListOf<Long>()
+        val pipe = PtpPipe(wire, Consent(monitor = true, previewCleanup = true), pause = pauses::add) {}
+        pipe.open()
+        val source = pipe.xt5Viewfinder(XT5_TETHER_PID, device, camera)!!
+        assertArrayEquals(jpeg, source.read())
+        val failure = assertThrows(PtpRefused::class.java) { source.stop() }
+        assertEquals(0xa002, failure.response)
+        assertEquals(listOf(100L, 250L, 500L, 1000L), pauses)
+        assertEquals(1, wire.sent.count { little(it).getShort(6).toInt() == 0x101c })
+        assertEquals(5, wire.sent.count { little(it).getShort(6).toInt() == 0x1018 })
+        val blocked = assertThrows(LinkError::class.java) { source.read() }
+        assertEquals(tr(R.string.live_state_changed), blocked.detail)
+        assertFalse(pipe.close())
+        assertEquals(1, wire.sent.count { little(it).getShort(6).toInt() == 0x101c })
+        val stops = wire.sent.filter { little(it).getShort(6).toInt() == 0x1018 }
+        assertEquals(10, stops.size)
+        assertTrue(stops.all { little(it).getInt(12) == 1 })
+        assertEquals(1, wire.sent.count { little(it).getShort(6).toInt() == Op.CLOSE })
+        assertEquals(8, pauses.size)
+    }
+
     @Test fun refusedPreviewCleanupKeepsFrameAndOnlyEverTargetsTheReservedHandle() {
         val wire = Packets()
         wire.received.addAll(listOf(ok(0), ok(1)))
@@ -495,6 +564,7 @@ class ProtocolTest {
         assertEquals(1, stops)
         assertNull(states.last().jpeg)
         assertTrue(states.last().issue!!.contains("未刷新"))
+        assertTrue(states.last().issue!!.contains("清理"))
         assertFalse(monitor.tick(6000, true, 0))
         assertTrue(monitor.tick(6200, true, 1))
         assertNotNull(states.last().jpeg)
@@ -531,6 +601,19 @@ class ProtocolTest {
         assertFalse(monitor.tick(3100, true, 1))
         assertFalse(monitor.tick(3400, true, 1))
         assertEquals(5, reads)
+    }
+
+    @Test fun cleanupEnabledPreviewKeepsGenericStaleMessage() {
+        val states = mutableListOf<LiveFeed>()
+        val monitor = LiveMonitor(object : LiveSource {
+            override val previewCleanupActive = true
+            override fun read(): ByteArray = byteArrayOf(7)
+            override fun stop() {}
+        }, states::add) {}
+        assertTrue(monitor.tick(10, true, 0))
+        assertFalse(monitor.tick(2600, true, 0))
+        assertNull(states.last().jpeg)
+        assertEquals(tr(R.string.live_stale_cleared), states.last().issue)
     }
 
     @Test fun noFramesAndUnconfirmedStopCannotStartAnotherPreview() {

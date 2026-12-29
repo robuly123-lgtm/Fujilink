@@ -1,5 +1,21 @@
 # Changelog / 更新日志
 
+## 1.1.7 — 2026-12-29
+
+### 中文
+
+- 修正刚开启取景或清理上一帧后，机身尚未生成预览对象时被过早判为“实时取景不可用”的问题。在原有约 2.5 秒窗口内等待并重查，有效新帧才会显示。
+- 结束取景遇到相机暂时拒绝或忙时，按原启动事务号有限重试并等待确认；只有确认结束才允许下一次启动。若最终仍未确认，继续禁止继续取景并提示核对原图后安全重连。
+- 默认仍只读取景。未授权或机身拒绝清理临时预览时，提示会明确说明“只返回首帧”和重新连接时单独勾选授权；诊断增加首帧字节数及本次清理是否获准。
+- 保留原图直接写入、双校验、拍后小图不抢画面、联机默认监看、中英文界面与全部既有授权。无新增权限或网络功能。
+
+### English
+
+- Fixed live view being reported unavailable when the camera has not yet created the preview object after OpenCapture or cleanup. The app now waits and rechecks within the existing 2.5-second window and shows only a validated new frame.
+- When ending live view is temporarily refused or busy, the app retries with the original start transaction and waits for confirmation. A new capture starts only after a confirmed stop. If confirmation still fails, live view stays disabled and the app asks you to check originals and reconnect safely.
+- Read-only preview remains the default. If preview cleanup was not granted or is refused by the camera, the message explicitly explains the one-frame limit and how to grant cleanup on the next connection. Diagnostics now record the first frame size and whether cleanup was allowed.
+- Preserves direct original transfer, dual verification, small post-capture thumbnails, monitoring on connection, bilingual UI and existing consent. No new permissions or network features.
+
 ## 1.1.6 — 2026-12-29
 
 ### 中文

@@ -16,7 +16,7 @@
     <string name="settings_compatible_ptp_detail">Enable after disconnecting if reads fail. Uses synchronous PTP and disables X-T5 reread prefetch.</string>
     <string name="settings_section_help">Help</string>
     <string name="settings_usb_diagnostics">USB diagnostics</string>
-    <string name="settings_footer">Fujilink 1.1.6  ·  Local storage only  ·  No network permission</string>
+    <string name="settings_footer">Fujilink 1.1.7  ·  Local storage only  ·  No network permission</string>
     <string name="settings_folder_title">Save folder</string>
     <string name="settings_folder_help">A subfolder under Pictures, grouped automatically by capture date.</string>
     <string name="settings_relative_folder">Relative folder</string>

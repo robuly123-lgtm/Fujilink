@@ -20,7 +20,8 @@ internal typealias Sink = (ByteArray, Int, Int) -> Unit
  * cameras which send the 12-byte header in its own short packet. No object-sized allocation.
  */
 internal class PtpPipe(
-    private val wire: Wire, consent: Consent? = null, private val trace: (String) -> Unit,
+    private val wire: Wire, consent: Consent? = null,
+    private val pause: (Long) -> Unit = { Thread.sleep(it) }, private val trace: (String) -> Unit,
 ) {
     private val grant = consent?.claim()
     private val writable = mutableSetOf<Int>().apply {
@@ -152,11 +153,13 @@ internal class PtpPipe(
             Fuji.MODE !in data.properties || info.stores.none { it.live && it.id == FUJI_LIVE } ||
             !data.operations.containsAll(listOf(START_PREVIEW, STOP_PREVIEW, Op.INFO, Op.OBJECT))) return null
         val cleanup = Op.DELETE in data.operations && allowPreviewCleanup
-        if (!cleanup) trace(tr(R.string.ptp_trace_live_readonly))
+        trace(tr(if (cleanup) R.string.ptp_trace_live_cleanup_allowed else R.string.ptp_trace_live_readonly))
         return object : LiveSource {
             private var previousReleased = false
+            private var announcedFirstFrame = false
             override var newObjectPerRead = false
                 private set
+            override val previewCleanupActive get() = cleanup && allowPreviewCleanup
             override fun read(): ByteArray? {
                 val camera = current()
                 if (stopUnconfirmed || camera.identity != info.identity || !camera.isFuji || camera.usbMode != 5 ||
@@ -195,9 +198,16 @@ internal class PtpPipe(
                     newObjectPerRead = previousReleased
                     previousReleased = cleanup && allowPreviewCleanup && protection == 0 &&
                         (format == 0x3801 || format == 0x3808) && cleanupPreview()
+                    if (!announcedFirstFrame) {
+                        announcedFirstFrame = true
+                        trace(tr(R.string.ptp_trace_live_first_frame, size))
+                    }
                     jpeg
                 } catch (e: PtpRefused) {
-                    if (e.response in listOf(0x2008, 0x2019, 0x200f)) null else throw e
+                    // Immediately after OpenCapture or cleanup the body can report that the
+                    // preview handle does not exist yet. Poll until LiveMonitor's deadline;
+                    // an actual object is still validated before it is read or cleaned up.
+                    if (e.response in listOf(0x2008, 0x2009, 0x2019, 0x200f)) null else throw e
                 }
             }
             override fun stop() = stopPreview()
@@ -223,18 +233,32 @@ internal class PtpPipe(
 
     private fun stopPreview() {
         val id = previewTransaction ?: return
-        previewTransaction = null
-        if (!poisoned) {
+        if (poisoned) return
+        var last: PtpRefused? = null
+        for (attempt in 0..STOP_RETRY_DELAYS.size) {
+            if (attempt > 0) pause(STOP_RETRY_DELAYS[attempt - 1])
             stopUnconfirmed = true
-            response(STOP_PREVIEW, command(STOP_PREVIEW, intArrayOf(id)))
-            stopUnconfirmed = false
-            trace(tr(R.string.ptp_trace_live_stopped))
+            try {
+                response(STOP_PREVIEW, command(STOP_PREVIEW, intArrayOf(id)))
+                previewTransaction = null
+                stopUnconfirmed = false
+                trace(tr(R.string.ptp_trace_live_stopped))
+                return
+            } catch (e: PtpRefused) {
+                last = e
+                // RefusedRightNow/DeviceBusy during a shot does not prove the capture ended.
+                // Reuse the original start transaction and never start another capture here.
+                if (e.response != 0x2019 && e.response != 0xa002) break
+            }
         }
+        if (last != null) throw last
+        throw TransportLost(tr(R.string.ptp_session_interrupted))
     }
 
     private companion object {
         const val START_PREVIEW = 0x101c
         const val STOP_PREVIEW = 0x1018
+        val STOP_RETRY_DELAYS = longArrayOf(100, 250, 500, 1000)
     }
 
     private fun receive(op: Int, args: IntArray, maximum: Long, ahead: BulkReadAhead? = null, sink: Sink) {

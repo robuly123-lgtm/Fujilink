@@ -11,7 +11,7 @@ internal class DirectPort private constructor(
     private val mode: Mode, consent: Consent?, private val trace: (String) -> Unit,
 ) : CameraPort {
     private val fuji = device.vendorId == FUJI_VID
-    private val pipe = PtpPipe(wire, consent?.takeIf { fuji && mode == Mode.TETHER }, trace)
+    private val pipe = PtpPipe(wire, consent?.takeIf { fuji && mode == Mode.TETHER }, trace = trace)
     private lateinit var data: DeviceDataset
     private var interruptOk = true
     private var pollChanges = false
