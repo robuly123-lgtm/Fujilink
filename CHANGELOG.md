@@ -1,5 +1,19 @@
 # Changelog / 更新日志
 
+## 1.4.1 — 2026-12-30
+
+### 中文
+
+- 修正首张原图保存后就停止自动释放的问题。部分富士相机会给普通照片填写非零 `AssociationType`。新版按照片格式识别文件，单独检查保护状态，并在复读手机已发布原图时核对文件头。实际目录、SD 卡、受保护和未经完整校验的文件仍不处理。
+- 即拍即传和实时监看按机身的 Still 列表顺序处理缓存。机身确认后再查目录，原对象消失或编号由另一文件接替才计数。屏幕分别显示已移出的文件数和机身报告的剩余空间。诊断区分列表异常、保护状态、文件变化和机身拒绝。
+- 每次连接仍需勾选 **本次校验后自动释放联机缓存（X-T5）**。机身记录设置保持不变。**未写卡时手机可能是唯一副本。** 先试拍一张，等余量回升，再分批试拍。持续高速拍摄仍可能短时拍满；实际 X-T5 表现待验证。
+
+### English
+
+- Fixed a check that could stop auto-release after the first verified capture. Some Fujifilm cameras report a nonzero `AssociationType` on regular photos. Fujilink now checks the image format, protection status and the header of the published phone file. Folders, SD cards, protected files and unverified captures remain excluded.
+- Both tether modes follow the camera’s Still list order. After an acknowledgement, a file counts as released only when it disappears or a different file takes its handle. The screen shows that count and the free slots reported by the camera. Diagnostics distinguish list errors, protection, changed files and camera refusals.
+- Select **Auto-release verified captures this session (X-T5)** on each connection. Recording settings stay unchanged. **The phone may hold the only copy if the camera did not write to the card.** Test one shot and check that free slots return before shooting in small batches. Sustained bursts may still fill the buffer temporarily. Real X-T5 testing is pending.
+
 ## 1.4.0 — 2026-12-30
 
 ### 中文

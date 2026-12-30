@@ -49,9 +49,9 @@ internal class PhotoStore(
         resolver.openFileDescriptor(photo.uri.toUri(), "r")?.use { it.statSize == photo.bytes } == true
     }.getOrDefault(false)
 
-    @Synchronized private fun disk(uri: Uri, size: Long, prefixOnly: Boolean = false): Digest =
+    @Synchronized private fun disk(uri: Uri, size: Long, prefixOnly: Boolean = false, header: ByteArray? = null): Digest =
         resolver.openInputStream(uri)?.use {
-            hashFile(if (prefixOnly) Segment(it, size) else it, size, diskBuffer)
+            hashFile(if (prefixOnly) Segment(it, size) else it, size, diskBuffer, header)
         }
             ?: throw LinkError(tr(R.string.album_reread_failed))
 
@@ -63,7 +63,11 @@ internal class PhotoStore(
         val uri = photo.uri.toUri()
         if (uri.authority != MediaStore.AUTHORITY ||
             location(uri) != Location(remote.name, photo.directory, pending = false)) return false
-        return disk(uri, photo.bytes) == Digest(photo.bytes, photo.sha256)
+        val header = ByteArray(16)
+        if (disk(uri, photo.bytes, header = header) != Digest(photo.bytes, photo.sha256)) return false
+        if (photo.bytes < header.size || !matchesStillHeader(remote.kind(), header))
+            throw LinkError(tr(R.string.still_header_mismatch))
+        return true
     }
 
     // This guard applies only to our own

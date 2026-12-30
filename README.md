@@ -1,4 +1,4 @@
-# Fujilink 1.4.0 · FUJIFILM X-T5 即拍即传与实时监看
+# Fujilink 1.4.1 · FUJIFILM X-T5 即拍即传与实时监看
 
 Fujilink 是独立开发的 Android 应用，使用 USB-C 连接 X-T5，支持横屏监看、按机身快门后自动接收原图，以及从存储卡导入照片。项目与富士公司没有隶属关系，未获其官方认证。
 
@@ -6,9 +6,11 @@ Fujilink 是独立开发的 Android 应用，使用 USB-C 连接 X-T5，支持�
 
 [使用说明](docs/USER_GUIDE.md) · [X-T5 连接教程](docs/XT5.md) · [实机验收清单](docs/TESTING.md) · [协议依据](docs/PROTOCOL.md) · [更新日志](CHANGELOG.md) · [参考与许可](CREDITS.md)
 
-**只在 Android 10+ 手机安装 `Fujilink-1.4.0.apk`，可覆盖升级 1.3.0 及更早的同签名版本。** 手机需支持 USB Host / OTG。X-T5 使用自带 USB 模式，无需安装软件或刷机。日常使用不需要电脑、账号、Root 或网络。
+**只在 Android 10+ 手机安装 [Fujilink-1.4.1.apk](https://github.com/robuly123-lgtm/Fujilink/releases/download/v1.4.1/Fujilink-1.4.1.apk)，可覆盖升级 1.4.0 及更早的同签名版本。** 手机需支持 USB Host / OTG。X-T5 使用自带 USB 模式，无需安装软件或刷机。日常使用不需要电脑、账号、Root 或网络。
 
-**拍几张就满、拍完取景停住？** X-T5 可能在传完照片后仍保留联机内存副本，等主机逐张释放。1.4.0 可在每次连接时勾选 **本次校验后自动释放联机缓存（X-T5）**。这会删除本次新拍且已在手机核验的机身内存副本。**如果没写卡，手机可能是唯一副本。** 默认关闭，不清空连接前积压的照片。实时监看还需单独勾选清除临时预览，才能让部分机身持续刷新。请先用非重要照片试拍，观察缓存余量是否回升；实际机身效果仍待验证。
+**1.4.0 勾选自动释放后仍在第 12 张拍满？** 1.4.1 修复了首张照片可能因机身返回的附加字段而被误拦的问题。每次连接勾选 **本次校验后自动释放联机缓存（X-T5）**。先试拍一张 JPEG，等到「已移出 1 个文件」并确认缓存余量回到拍前水平，再继续拍摄。连拍速度超过传输和校验速度时，缓存仍可能暂时拍满。真实 X-T5 效果待验证。
+
+自动释放默认关闭，只处理本次新拍且已在手机核验的内置缓存副本，不清空接入前的旧照片。**如果没写卡，手机可能是唯一副本。** 实时监看还需单独勾选清除临时预览，才能让部分机身持续刷新。
 
 **启动时选择拍摄方式**：拍照后无法恢复取景时，推荐 **即拍即传**。用机身快门拍照，手机自动接收新原图，校验后直接铺满横屏，显示 **光圈、快门、ISO 和胶片模拟**。点「显示完整」检查画面边缘，双指缩放或双击到 100%。单击打开独立查看器，退出即可跟随最新照片。需要取景时选 **实时监看**。要复制卡上已有照片，选 **读卡导入**。
 
@@ -31,14 +33,14 @@ Fujilink 是独立开发的 Android 应用，使用 USB-C 连接 X-T5，支持�
 
 |文件|用途|
 |---|---|
-|GitHub Releases 中的 `Fujilink-1.4.0.apk`|已签名手机安装包，包名 `studio.fujilink`，版本码 15，最低 API 29，目标 API 35；同时提供 SHA-256|
+|GitHub Releases 中的 `Fujilink-1.4.1.apk`|已签名手机安装包，包名 `studio.fujilink`，版本码 16，最低 API 29，目标 API 35；同时提供 SHA-256|
 |本仓库源码|Android Studio 工程、Gradle Wrapper、单元与设备测试、协议依据和构建脚本；不包含发布签名或本机私有配置|
 |两个同名 `.sha256` 文件|分别用于核对 APK 与源码包|
 |[风险与安全断开](docs/RISKS.md) · [使用说明](docs/USER_GUIDE.md) · [连接教程](docs/XT5.md)|授权、写卡风险、操作、校验、断开和故障排查|
 |[实机清单与软件测试](docs/TESTING.md) · [协议与许可](docs/PROTOCOL.md) · [更新日志](CHANGELOG.md)|已测范围、待验证硬件行为、技术依据及中英文版本变更|
 |[图标](docs/assets/Fujilink.png) · [首页](docs/assets/home.png) · [菜单](docs/assets/menu.png) · [连接指南](docs/assets/guide.png) · [设置](docs/assets/settings.png) · [连接与传输](docs/assets/connection.png)|512 × 512 图标和模拟器离线界面截图|
 
-使用 PowerShell `Get-FileHash .\Fujilink-1.4.0.apk -Algorithm SHA256` 可核对下载后的文件。发布 APK 的签名证书 SHA-256：
+使用 PowerShell `Get-FileHash .\Fujilink-1.4.1.apk -Algorithm SHA256` 可核对下载后的文件。发布 APK 的签名证书 SHA-256：
 
 ```text
 56f91498e5cc92fe66fb3bb921551564749e79b2d6f83d7f39b9a50990051bf7

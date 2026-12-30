@@ -37,15 +37,32 @@ internal class VerifiedStream(
     }
 }
 
-internal fun hashFile(input: InputStream, size: Long, block: ByteArray = ByteArray(256 * 1024)): Digest {
+internal fun hashFile(input: InputStream, size: Long, block: ByteArray = ByteArray(256 * 1024),
+                      header: ByteArray? = null): Digest {
     val stream = VerifiedStream(size)
     while (true) {
         val n = input.read(block)
         if (n < 0) break
         if (n == 0) throw IntegrityError(tr(R.string.integrity_local_read_failed))
+        if (header != null && stream.count < header.size) {
+            val offset = stream.count.toInt()
+            block.copyInto(header, offset, 0, minOf(n, header.size - offset))
+        }
         stream.accept(block, 0, n)
     }
     return stream.complete()
+}
+
+// Additional positive identification for RAM release only. Never decode or rewrite the original.
+internal fun matchesStillHeader(kind: MediaKind?, header: ByteArray): Boolean {
+    if (header.size < 16) return false
+    return when (kind) {
+        MediaKind.JPEG -> header[0] == 0xff.toByte() && header[1] == 0xd8.toByte() && header[2] == 0xff.toByte()
+        MediaKind.RAF -> String(header, 0, 15, Charsets.US_ASCII) == "FUJIFILMCCD-RAW"
+        MediaKind.HEIF -> String(header, 4, 4, Charsets.US_ASCII) == "ftyp" &&
+            String(header, 8, 4, Charsets.US_ASCII) in setOf("mif1", "msf1", "heic", "heix", "hevc", "hevx", "heim", "heis")
+        else -> false
+    }
 }
 
 internal fun verify(stream: Digest, disk: Digest, source: Digest? = null) {

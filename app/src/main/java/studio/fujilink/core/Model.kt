@@ -168,6 +168,7 @@ data class CameraInfo(
     val bufferFree: Int? = null,
     val isFuji: Boolean = false,
     val releaseStills: Boolean = false,
+    val releasedFiles: Int = 0,
 ) {
     fun readableStores() = stores.filterNot { it.live }
     fun looksTethered() = isFuji && (usbMode == 5 || stores.any { it.volatile || it.live })

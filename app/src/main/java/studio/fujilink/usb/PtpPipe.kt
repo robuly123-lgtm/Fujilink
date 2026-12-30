@@ -171,12 +171,23 @@ internal class PtpPipe(
             // A busy response to a read can be retried. Never repeat a DeleteObject command.
             for (attempt in 0..2) {
                 try {
-                    if (!ready() || PtpData(data(Op.PROP, Fuji.MODE)).scalar() != 5 ||
-                        !PtpData(data(Op.STORE_INFO, FUJI_STILLS)).store(FUJI_STILLS, true).confirmedStillRam ||
-                        photo.handle !in PtpData(data(Op.HANDLES, FUJI_STILLS, 0, 0)).stillHandles())
-                        return@StillRelease false
-                    val exact = PtpData(data(Op.INFO, photo.handle)).photo(info.identity, photo.handle, true)
-                    if (photo != exact) return@StillRelease false
+                    if (!ready()) return@StillRelease false
+                    if (PtpData(data(Op.PROP, Fuji.MODE)).scalar() != 5 ||
+                        !PtpData(data(Op.STORE_INFO, FUJI_STILLS)).store(FUJI_STILLS, true).confirmedStillRam)
+                        throw LinkError(tr(R.string.still_ram_changed))
+                    val listed = PtpData(data(Op.HANDLES, FUJI_STILLS, 0, 0)).stillHandles()
+                    if (photo.handle !in listed) throw LinkError(tr(R.string.still_changed))
+                    // Some Fuji bodies remove the oldest buffer entry regardless of the argument.
+                    // Never skip an earlier entry, including a protected or pre-session capture.
+                    if (listed.first() != photo.handle) throw LinkError(tr(R.string.still_not_first))
+                    val exact = PtpData(data(Op.INFO, photo.handle)).objectInfo(info.identity, photo.handle)
+                    trace("Still RAM · 0x1008 · ObjectFormat=${exact.photo.format.hex()} " +
+                        "ProtectionStatus=${exact.protection.hex()} AssociationType=${exact.associationType.hex()}")
+                    if (exact.protection != 0) throw LinkError(tr(R.string.still_protected, exact.protection.hex()))
+                    // ObjectFormat 0x3001 denotes an association. Fuji also fills AssociationType
+                    // on ordinary images (e.g. JPEG 7, RAF 1). Require the exact verified image.
+                    if (photo != exact.photo || !exact.photo.knownStillFormat())
+                        throw LinkError(tr(R.string.still_changed))
                     break
                 } catch (e: PtpRefused) {
                     if (attempt == 2 || e.response !in listOf(0x2019, 0xa001, 0xa002)) throw e

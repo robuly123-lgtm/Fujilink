@@ -40,6 +40,22 @@ internal class TransferRuntime(
     val trace: (String) -> Unit,
 )
 
+// A Fuji buffer shift changes the handle on files already waiting behind the head.
+// Carry only the time of the first observation, never verification or permission.
+internal fun pendingStillTimes(photos: Collection<RemotePhoto>, pending: Set<Int>,
+                               observed: Map<Int, Long>): Map<RemotePhoto, Long> {
+    if (pending.isEmpty()) return emptyMap()
+    val times = mutableMapOf<RemotePhoto, Long>()
+    val seen = hashSetOf<RemotePhoto>()
+    for (photo in photos) {
+        if (photo.storage != FUJI_STILLS || !photo.canIndex()) continue
+        val key = photo.copy(handle = 0)
+        if (!seen.add(key)) times.remove(key)
+        else if (photo.handle in pending) observed[photo.handle]?.let { times[key] = it }
+    }
+    return times
+}
+
 /**
  * Single logical owner of the USB session. Camera I/O is never launched from UI, database
  * collectors or a per-photo coroutine. Android disk verification may overlap one USB read.
@@ -75,6 +91,9 @@ internal class TransferEngine(
     private val protectedHandles = hashSetOf<Int>()
     private val releasable = hashSetOf<Int>()
     private val awaitingRemoval = mutableMapOf<Int, Pair<RemotePhoto, Long>>()
+    private var firstStill: Int? = null
+    private var releasedFiles = 0
+    private var beforeShift = emptyMap<RemotePhoto, Long>()
     private var reconcileAfterRelease = false
     private var releaseIssue: String? = null
     private var releaseBlocked = false
@@ -170,6 +189,7 @@ internal class TransferEngine(
             if (reconcileAfterRelease) {
                 if (reading.isNotEmpty()) continue
                 reconcileAfterRelease = false
+                beforeShift = emptyMap()
                 reconcileQueue()
             }
             if (dirty && (reading.isEmpty() || now() - lastUi >= 300)) publishCatalog()
@@ -190,9 +210,15 @@ internal class TransferEngine(
                 }
             }
             val currentOptions = options()
-            val candidate = if (hub.paused.value) null else queue.values.firstOrNull { task ->
+            fun eligible(task: TransferTask) =
                 task.error == null && task.remote.sameObject(catalog[task.remote.handle]) &&
                     (task.manual || currentOptions.accepts(task.remote, task.newCapture))
+            // Room insertion order may differ from the device queue after a burst or renumbering.
+            val head = firstStill.takeIf { !releaseBlocked }
+            val candidate = when {
+                hub.paused.value || head in deferred -> null
+                else -> head?.let { catalog[it]?.key() }?.let(queue::get)?.takeIf(::eligible)
+                    ?: queue.values.firstOrNull(::eligible)
             }
             if (candidate != null) {
                 updateWakeLock(true)
@@ -361,10 +387,10 @@ internal class TransferEngine(
         checkRunning()
         if (release != null && !releaseBlocked && port.stillRelease == null)
             blockRelease(tr(R.string.still_identity_unknown))
-        updateCamera(port.info)
         total = handles.size
         val (added, removed) = index.diff(handles)
         if (release != null) {
+            firstStill = handles.firstOrNull()
             if (initialScan) protectedHandles.addAll(handles.asList())
             else {
                 // A baseline object that moved could now look new. Keep collecting, revoke releases.
@@ -382,7 +408,10 @@ internal class TransferEngine(
         }
         for (handle in removed) {
             releasable.remove(handle)
-            if (awaitingRemoval.remove(handle) != null) trace(tr(R.string.trace_still_gone))
+            if (awaitingRemoval.remove(handle) != null) {
+                releasedFiles++
+                trace(tr(R.string.trace_still_gone))
+            }
             session.pendingCaptures.remove(handle)
             // A later shot can use the same volatile handle, size, name and time.
             // Do not trust the old key after a disappearance; compare actual bytes.
@@ -399,6 +428,7 @@ internal class TransferEngine(
             deferred.remove(handle)
             stableAt.remove(handle)
         }
+        updateCamera(port.info)
         if (removed.isNotEmpty() && !initialScan && !reconcileAfterRelease) {
             queue.values.filter { it.error == null && it.remote.handle in removed }.forEach {
                 fail(it, tr(R.string.fail_object_removed))
@@ -421,7 +451,8 @@ internal class TransferEngine(
         }
     }
 
-    private fun cameraState(info: CameraInfo) = info.copy(releaseStills = release != null && !releaseBlocked)
+    private fun cameraState(info: CameraInfo) = info.copy(
+        releaseStills = release != null && !releaseBlocked, releasedFiles = releasedFiles)
 
     private fun updateCamera(info: CameraInfo) {
         if (session.closed) return
@@ -503,7 +534,9 @@ internal class TransferEngine(
                 if (obj.sameObject(acknowledged.first)) continue
                 // The other member of a pair may have taken over the released handle.
                 awaitingRemoval.remove(handle)
+                releasedFiles++
                 trace(tr(R.string.trace_still_reused))
+                updateCamera(port.info)
                 releasable.add(handle)
             }
             if (obj.sameObject(old)) {
@@ -532,7 +565,7 @@ internal class TransferEngine(
                     } else if (!reconcileAfterRelease) fail(pending, tr(R.string.fail_handle_reused))
                 }
             }
-            stableAt[handle] = now()
+            stableAt[handle] = if (beforeShift.isEmpty()) now() else beforeShift[obj.copy(handle = 0)] ?: now()
             batch.add(obj)
         }
         if (batch.isNotEmpty()) enqueue(batch, false)
@@ -730,6 +763,7 @@ internal class TransferEngine(
             awaitingRemoval[p.handle] = p to now()
             trace(tr(R.string.trace_still_accepted))
             // A release can shift other handles, even when the number of objects stays constant.
+            beforeShift = pendingStillTimes(catalog.values, releasable, stableAt)
             reconcileAfterRelease = true
             fullRescan = true
             nextScan = 0

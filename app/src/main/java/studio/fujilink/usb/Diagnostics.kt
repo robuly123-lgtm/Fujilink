@@ -81,12 +81,14 @@ internal class Diagnostics {
             appendLine(tr(R.string.diag_usb_mode, camera.usbMode?.toString() ?: "—"))
             appendLine(tr(R.string.diag_media_record, camera.mediaRecord?.toString() ?: "—"))
             appendLine(tr(R.string.diag_priority, camera.priority?.toString() ?: "—"))
+            if (camera.releasedFiles > 0) appendLine(tr(R.string.still_released_count, camera.releasedFiles,
+                camera.bufferFree?.toString() ?: "—"))
             append(tr(R.string.diag_buffer, camera.bufferFree?.toString() ?: "—"))
         }
     }.trim()
 
     fun export(state: LinkState): String = buildString {
-        appendLine("Fujilink 1.4.0 · Android API ${Build.VERSION.SDK_INT}")
+        appendLine("Fujilink 1.4.1 · Android API ${Build.VERSION.SDK_INT}")
         if (state.sessionMode == Mode.TETHER) {
             appendLine(tr(if (state.photosOnly) R.string.mode_instant else R.string.mode_live))
             appendLine(tr(if (state.camera?.releaseStills == true) R.string.trace_still_enabled else R.string.trace_still_disabled))

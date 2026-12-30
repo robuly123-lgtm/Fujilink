@@ -22,6 +22,37 @@ class TransferTest {
 
     private val photo = RemotePhoto("body", 3, 42, 1, "DSCF0001.RAF", 46_000_000, 1254, 0, 0x3000, 7728, 5152, 256)
 
+    @Test fun onlyAnUnambiguousPendingPhotoKeepsItsSettlingTimeAfterRenumbering() {
+        val first = photo.copy(storage = FUJI_STILLS, handle = 1)
+        val pending = first.copy(name = "DSCF0002.RAF", handle = 2)
+        val times = mapOf(1 to 100L, 2 to 310L)
+        fun snapshot(vararg photos: RemotePhoto) = pendingStillTimes(photos.toList(), setOf(2), times)
+        val carried = snapshot(first, pending)
+        assertEquals(mapOf(pending.copy(handle = 0) to 310L), carried)
+        assertFalse(carried.containsKey(pending.copy(handle = 0, bytes = pending.bytes + 1)))
+        assertFalse(carried.containsKey(pending.copy(handle = 0, thumbBytes = 17)))
+        assertTrue(snapshot(pending, pending.copy(handle = 3)).isEmpty())
+        assertTrue(snapshot(pending.copy(storage = 3)).isEmpty())
+        assertTrue(snapshot(pending.copy(takenAt = 0, modifiedAt = 0)).isEmpty())
+        assertTrue(snapshot(first).isEmpty())
+    }
+
+    @Test fun releasedImageHeaderComesFromTheHashedBytesEvenAcrossShortReads() {
+        val jpeg = byteArrayOf(-1, -40, -1, -31) + ByteArray(28)
+        val raf = "FUJIFILMCCD-RAW ".toByteArray() + ByteArray(48)
+        val heif = byteArrayOf(0, 0, 0, 24) + "ftypheix".toByteArray() + ByteArray(12)
+        for ((kind, bytes) in listOf(MediaKind.JPEG to jpeg, MediaKind.RAF to raf, MediaKind.HEIF to heif)) {
+            val header = ByteArray(16)
+            val disk = hashFile(ByteArrayInputStream(bytes), bytes.size.toLong(), ByteArray(3), header)
+            assertEquals(hashFile(ByteArrayInputStream(bytes), bytes.size.toLong()), disk)
+            assertArrayEquals(bytes.copyOf(16), header)
+            for (type in MediaKind.entries) assertEquals(type == kind, matchesStillHeader(type, header))
+            assertFalse(matchesStillHeader(kind, ByteArray(16)))
+            assertFalse(matchesStillHeader(kind, bytes.copyOf(5)))
+        }
+        assertFalse(matchesStillHeader(MediaKind.HEIF, ByteArray(4) + "ftypmp42".toByteArray() + ByteArray(4)))
+    }
+
     @Test fun photosOnlyOverridesOldRulesJustForThisSession() {
         val saved = Options(mode = Mode.READER, readerRule = Selection.MANUAL, tetherRule = Selection.MANUAL,
             auto = false, autoPreview = false, filter = Filter.RAF, readBackSource = false)

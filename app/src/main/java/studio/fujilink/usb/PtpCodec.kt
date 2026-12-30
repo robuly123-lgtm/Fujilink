@@ -96,6 +96,7 @@ internal data class DeviceDataset(
 }
 
 internal data class CameraEvent(val code: Int, val handle: Int?)
+internal data class PtpObjectInfo(val photo: RemotePhoto, val protection: Int, val associationType: Int)
 
 internal fun little(data: ByteArray): ByteBuffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -128,7 +129,7 @@ internal class PtpData(data: ByteArray) {
         val ids = ids()
         if (b.hasRemaining() || ids.any { it <= 0 && !(allowLiveInScan && it == FUJI_LIVE_HANDLE) } ||
             ids.toSet().size != ids.size)
-            throw LinkError(tr(R.string.still_identity_unknown))
+            throw LinkError(tr(R.string.still_list_invalid))
         return if (allowLiveInScan && FUJI_LIVE_HANDLE in ids) ids.filter { it != FUJI_LIVE_HANDLE }.toIntArray() else ids
     }
     private fun codes() = buildSet { repeat(count(2)) { add(u16()) } }
@@ -161,7 +162,9 @@ internal class PtpData(data: ByteArray) {
         )
     }
 
-    fun photo(camera: String, handle: Int, requireUnprotected: Boolean = false): RemotePhoto {
+    fun photo(camera: String, handle: Int) = objectInfo(camera, handle).photo
+
+    fun objectInfo(camera: String, handle: Int): PtpObjectInfo {
         val storage = i32()
         val format = u16()
         val protection = u16()
@@ -175,13 +178,11 @@ internal class PtpData(data: ByteArray) {
         val parent = i32()
         val association = u16()
         i32(); i32()
-        if (requireUnprotected && (protection != 0 || association != 0))
-            throw LinkError(tr(R.string.still_identity_unknown))
         val name = string()
         val created = if (b.hasRemaining()) ptpDate(string()) else 0L
         val modified = if (b.hasRemaining()) ptpDate(string()) else 0L
-        return RemotePhoto(camera, storage, handle, parent, name, size, created, modified,
-            format, width, height, thumb)
+        return PtpObjectInfo(RemotePhoto(camera, storage, handle, parent, name, size, created, modified,
+            format, width, height, thumb), protection, association)
     }
 
     fun scalar(): Int? = when (b.remaining()) {

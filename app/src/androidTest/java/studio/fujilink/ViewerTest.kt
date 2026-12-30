@@ -46,7 +46,7 @@ class ViewerTest {
             val p = Photo("file", f.toUri().toString(), "FILE.JPG", "FILE.JPG", "", f.length(), 0, 0, 0, SOURCE_BUSY)
             val camera = CameraInfo("test", "X-T5", "", "", emptySet(), emptySet(), emptyList(),
                 usbMode = 5, mediaRecord = 4, bufferFree = 10, isFuji = true, releaseStills = true)
-            val link = LinkState(Phase.READY, camera = camera, sessionMode = Mode.TETHER, photosOnly = true)
+            var link by mutableStateOf(LinkState(Phase.READY, camera = camera, sessionMode = Mode.TETHER, photosOnly = true))
             ui.setContent {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
                     Box(Modifier.requiredSize(640.dp, 320.dp)) {
@@ -63,6 +63,9 @@ class ViewerTest {
             ui.onNodeWithText(app.getString(R.string.source_busy)).assertIsDisplayed()
             warning.assertIsDisplayed()
             buffer.assertIsDisplayed()
+            ui.runOnIdle { link = link.copy(camera = camera.copy(releasedFiles = 24)) }
+            ui.onNodeWithText(app.getString(R.string.still_released_count, 24, "10")).assertIsDisplayed()
+            warning.assertIsDisplayed()
             ui.onNodeWithText(app.getString(R.string.meta_film_simulation)).assertIsDisplayed()
         } finally {
             app.hub.received.value = null

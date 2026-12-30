@@ -8,6 +8,7 @@ Fujilink 是独立开发的 Android 应用，**不是 `petabyt/libfuji` 的 fork
 |---|---|---|
 | [petabyt/libfuji](https://github.com/petabyt/libfuji) | MIT | 富士相机 USB 模式值 `D16E` 等公开协议记录 |
 | [gphoto/libgphoto2](https://github.com/gphoto/libgphoto2) | LGPL-2.1 | 富士 PTP 属性、事件、取景流程、`DeleteObject` 参数和 X-T5 公开能力记录；eirikmik 的 [#1356 复现](https://github.com/gphoto/libgphoto2/issues/1356) 与 [#1363 试验](https://github.com/gphoto/libgphoto2/pull/1363) |
+| [gphoto/gphoto2](https://github.com/gphoto/gphoto2) 与 libgphoto2 社区记录 | 命令行程序 [GPL-2.0](https://github.com/gphoto/gphoto2/blob/master/COPYING)；库 LGPL-2.1 | [GFX 50R JPEG](https://github.com/gphoto/gphoto2/issues/456)、[X-T3 RAF](https://github.com/gphoto/libgphoto2/issues/653)、[X-T4 RAF](https://github.com/gphoto/libgphoto2/issues/505) 的 PTP 字段及 [X-S10 队列顺序观察](https://github.com/gphoto/libgphoto2/pull/1541)。仅核对协议事实，未分发帖子附件 |
 | [openfugaku/openfugaku-tools](https://github.com/openfugaku/openfugaku-tools) | GPL-2.0 | 富士联机属性、SD 卡记录值、X-T5 社区问题记录 |
 | [mikefsq/ptp](https://github.com/mikefsq/ptp) | MIT | 社区富士 PTP 操作记录 |
 | [Phil Harvey / ExifTool](https://github.com/exiftool/exiftool/blob/master/lib/Image/ExifTool/FujiFilm.pm) | `FujiFilm.pm` 声明按 Perl 本身的条款分发 | 富士 MakerNote 标签含义与名称对照 |
@@ -30,6 +31,7 @@ Fujilink is an independently developed Android app and **is not a fork of `petab
 |---|---|---|
 | [petabyt/libfuji](https://github.com/petabyt/libfuji) | MIT | Public Fujifilm USB mode values such as `D16E` |
 | [gphoto/libgphoto2](https://github.com/gphoto/libgphoto2) | LGPL-2.1 | Fujifilm PTP properties/events, live-view flow, `DeleteObject` arguments and X-T5 capability records; eirikmik’s [issue #1356](https://github.com/gphoto/libgphoto2/issues/1356) and [experiments in PR #1363](https://github.com/gphoto/libgphoto2/pull/1363) |
+| [gphoto/gphoto2](https://github.com/gphoto/gphoto2) and libgphoto2 community reports | CLI [GPL-2.0](https://github.com/gphoto/gphoto2/blob/master/COPYING); library LGPL-2.1 | Observed PTP fields for [GFX 50R JPEG](https://github.com/gphoto/gphoto2/issues/456), [X-T3 RAF](https://github.com/gphoto/libgphoto2/issues/653) and [X-T4 RAF](https://github.com/gphoto/libgphoto2/issues/505), plus [X-S10 queue order](https://github.com/gphoto/libgphoto2/pull/1541). No discussion attachments are distributed. |
 | [openfugaku/openfugaku-tools](https://github.com/openfugaku/openfugaku-tools) | GPL-2.0 | Fujifilm tether properties, SD recording values and community X-T5 issue records |
 | [mikefsq/ptp](https://github.com/mikefsq/ptp) | MIT | Community Fujifilm PTP operation notes |
 | [Phil Harvey / ExifTool](https://github.com/exiftool/exiftool/blob/master/lib/Image/ExifTool/FujiFilm.pm) | `FujiFilm.pm`: same terms as Perl itself | Fujifilm MakerNote tag meanings and names |

@@ -514,6 +514,143 @@ class PhotoStoreAndroidTest {
         listOf(Store(FUJI_STILLS, "Still", null, null, volatile = true, confirmedStillRam = true)),
         usbMode = 5, isFuji = true, mediaRecord = null, bufferFree = free)
 
+    @Test fun thirtySixJpegsThroughPtpWithNonzeroAssociationAndImmediateSlotReuse() = runBlocking {
+        val hub = LinkHub(context as Fujilink)
+        val messages = mutableListOf<String>()
+        val runtime = TransferRuntime(hub, dao, store, MutableStateFlow(opts), messages::add)
+        val session = SessionQueue("continuous", Mode.TETHER, releaseRequested = true)
+        val images = List(36) { jpeg(0xff124412.toInt() + it * 0x060302) }
+        fun name(i: Int) = "BURST$i.JPG"
+        fun text(s: String) = byteArrayOf((s.length + 1).toByte()) + (s + "\u0000").toByteArray(Charsets.UTF_16LE)
+        val ram = little(ByteArray(26)).putShort(3).putShort(2).putShort(2).array() + text("Still")
+        val ops = setOf(Op.PROP, Op.STORE_INFO, Op.HANDLES, Op.INFO, Op.OBJECT, Op.DELETE)
+        val device = DeviceDataset(0, ops, emptySet(), setOf(Fuji.MODE, Fuji.FREE), "FUJIFILM", "X-T5", "", "")
+        val replies = ArrayDeque<ByteArray>()
+        val events = ArrayDeque<CameraEvent>()
+        var started = false
+        var removed = 0
+        var reads = 0
+        fun occupied() = if (started) minOf(12, images.size - removed) else 0
+        // Only the USB transport is substituted. Run the real PTP parser, single-object
+        // release, both reads, MediaStore publication, Room queue and catalog reconciliation.
+        val wire = object : Wire {
+            override val packet = 512
+            override fun send(data: ByteArray) {
+                check(replies.isEmpty())
+                val request = little(data)
+                val op = request.getShort(6).toInt()
+                val tx = request.getInt(8)
+                fun container(type: Int, code: Int, n: Int = 0) = little(ByteArray(12)).putInt(n + 12)
+                    .putShort(type.toShort()).putShort(code.toShort()).putInt(tx).array()
+                fun answer(bytes: ByteArray) {
+                    replies.add(container(2, op, bytes.size))
+                    replies.add(bytes)
+                }
+                when (op) {
+                    Op.OPEN, Op.CLOSE -> Unit
+                    Op.PROP -> answer(when (request.getInt(12)) {
+                        Fuji.MODE -> byteArrayOf(5, 0)
+                        Fuji.FREE -> byteArrayOf((12 - occupied()).toByte(), 0)
+                        else -> error("unexpected property")
+                    })
+                    Op.STORE_INFO -> {
+                        check(request.getInt(12) == FUJI_STILLS)
+                        answer(ram)
+                    }
+                    Op.HANDLES -> {
+                        check(request.getInt(12) == FUJI_STILLS && request.getLong(16) == 0L)
+                        val count = occupied()
+                        answer(little(ByteArray(4 + 4 * count)).apply {
+                            putInt(count)
+                            repeat(count) { putInt(it + 1) }
+                        }.array())
+                    }
+                    Op.INFO -> {
+                        val handle = request.getInt(12)
+                        check(handle in 1..occupied())
+                        val i = removed + handle - 1
+                        val info = little(ByteArray(52)).apply {
+                            putInt(0, FUJI_STILLS)
+                            putShort(4, 0x3801)
+                            putInt(8, images[i].size)
+                            putShort(12, 0x3801)
+                            putShort(42, 7)
+                        }
+                        answer(info.array() + text(name(i)) + text("20251201T120000") + ByteArray(2))
+                    }
+                    Op.OBJECT -> {
+                        check(request.getInt(12) == 1 && occupied() > 0)
+                        reads++
+                        answer(images[removed])
+                    }
+                    Op.DELETE -> {
+                        check(data.size == 20 && request.getInt(12) == 1 && request.getInt(16) == 0)
+                        check(occupied() > 0 && reads == 2 * (removed + 1))
+                        val phone = checkNotNull(hub.received.value).photo
+                        check(phone.original == name(removed) && phone.sourceCheck == SOURCE_VERIFIED)
+                        assertArrayEquals(images[removed], resolver.openInputStream(Uri.parse(phone.uri))!!.use { it.readBytes() })
+                        removed++
+                        // The next capture immediately fills the freed slot. The list of
+                        // handle numbers can stay identical for two entire buffer lengths.
+                        if (occupied() == 12) events.add(CameraEvent(0x4002, 12))
+                    }
+                    else -> error("unexpected operation")
+                }
+                replies.add(container(3, 0x2001))
+            }
+            override fun receive(data: ByteArray, length: Int): Int {
+                val next = replies.removeFirst()
+                check(next.size <= length)
+                next.copyInto(data)
+                return next.size
+            }
+        }
+        val pipe = PtpPipe(wire, Consent(releaseStills = true), trace = messages::add)
+        pipe.open()
+        val port = object : Fixture(remote("UNUSED.JPG", 1), { _, _ -> error("unexpected stream") }) {
+            override var info = ramCamera().copy(operations = ops)
+            override val stillRelease = checkNotNull(pipe.xt5StillRelease(XT5_TETHER_PID, device, info) { info })
+            override fun handles(): IntArray {
+                val list = PtpData(pipe.data(Op.HANDLES, FUJI_STILLS, 0, 0)).stillHandles()
+                info = info.copy(bufferFree = PtpData(pipe.data(Op.PROP, Fuji.FREE)).scalar())
+                return list
+            }
+            override fun inspect(handle: Int) = PtpData(pipe.data(Op.INFO, handle)).photo("test", handle)
+            override suspend fun stream(photo: RemotePhoto, sink: Sink) = pipe.objectStream(photo.handle, photo.bytes, sink)
+            override suspend fun event(waitMs: Long): CameraEvent? {
+                if (started) return events.removeFirstOrNull()
+                started = true
+                return CameraEvent(0x4002, 1)
+            }
+        }
+        val worker = launch(Dispatchers.IO) { TransferEngine(runtime, session, port, {}, {}).run() }
+        try {
+            val end = withTimeout(60000) { hub.state.first {
+                it.transferIssue != null || (it.camera?.releasedFiles == images.size && it.total == 0)
+            } }
+            assertNull(end.transferIssue)
+            assertEquals(12, end.camera?.bufferFree)
+            assertEquals(36, removed)
+            assertEquals(72, reads)
+            assertEquals(36, messages.count { "AssociationType=0x0007" in it })
+            assertEquals(36, messages.count { it == tr(R.string.trace_still_accepted) })
+            assertEquals(36, dao.photos().first().size)
+            assertTrue(dao.tasks().first().isEmpty())
+            assertTrue(dao.pending().isEmpty())
+        } finally { worker.cancelAndJoin(); session.close(); pipe.close() }
+    }
+
+    @Test fun matchingDigestsAloneCannotReleaseAFileWithTheWrongImageHeader() = runBlocking {
+        val invalid = ByteArray(1024) { it.toByte() }
+        val p = remote("INVALID.JPG", invalid.size.toLong()).copy(storage = FUJI_STILLS, format = 0x3801)
+        val port = object : Fixture(p, { sink, _ -> sink(invalid, 0, invalid.size) }) { override val info = ramCamera() }
+        val saved = copy(port)
+        assertEquals(SOURCE_VERIFIED, saved.photo.sourceCheck)
+        val failure = runCatching { store.verifiedPublished(saved, p) }.exceptionOrNull()
+        assertEquals(context.getString(R.string.still_header_mismatch), (failure as? LinkError)?.detail)
+        assertArrayEquals(invalid, resolver.openInputStream(Uri.parse(saved.photo.uri))!!.use { it.readBytes() })
+    }
+
     @Test fun twelveOccupiedSlotsRecoverAndAcceptMoreShotsEvenWhenFujiRenumbersTheQueue() = runBlocking {
         val hub = LinkHub(context as Fujilink)
         val saved = opts.copy(mode = Mode.TETHER, auto = false, tetherRule = Selection.MANUAL,
@@ -568,6 +705,7 @@ class PhotoStoreAndroidTest {
             }
             assertEquals((0..12).toSet(), slots)
             assertEquals(14, released.size)
+            assertEquals(14, hub.state.value.camera?.releasedFiles)
             assertEquals(data.keys, released.toSet())
             assertEquals(14, dao.photos().first().size)
             assertNull(hub.state.value.transferIssue)
@@ -583,7 +721,7 @@ class PhotoStoreAndroidTest {
             filter = Filter.JPEG, readBackSource = false)), {})
         val session = SessionQueue("pair", Mode.TETHER, monitorRequested = true, releaseRequested = true)
         val jpeg = jpeg(0xff754311.toInt())
-        val raw = ByteArray(65536) { it.toByte() }
+        val raw = ByteArray(65536) { it.toByte() }.also { "FUJIFILMCCD-RAW ".toByteArray().copyInto(it) }
         val captured = MutableStateFlow(false)
         val resumed = CompletableDeferred<Unit>()
         val released = mutableListOf<String>()
@@ -636,6 +774,7 @@ class PhotoStoreAndroidTest {
             assertTrue(denied > 0)
             assertEquals(listOf("PAIR.RAF"), interruptedBy)
             assertEquals(listOf("PAIR.RAF", "PAIR.JPG"), released)
+            assertEquals(2, hub.state.value.camera?.releasedFiles)
             assertEquals(2, dao.photos().first().size)
             assertTrue(dao.tasks().first().isEmpty())
             assertNull(hub.state.value.transferIssue)
@@ -785,6 +924,7 @@ class PhotoStoreAndroidTest {
             withTimeout(8000) { hub.state.first { it.transferIssue == context.getString(R.string.still_still_present) } }
             assertEquals(1, requested)
             assertEquals(0, hub.state.value.camera?.bufferFree)
+            assertEquals(0, hub.state.value.camera?.releasedFiles)
             assertEquals(2, port.reads)
             assertTrue(dao.tasks().first().isEmpty())
         } finally { worker.cancelAndJoin(); session.close() }

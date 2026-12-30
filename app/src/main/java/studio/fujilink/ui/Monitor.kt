@@ -405,6 +405,8 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
         camera.bufferFree == 0 -> stringResource(if (viewer) R.string.viewer_buffer_full else R.string.monitor_buffer_full)
         camera.bufferFree != null && camera.bufferFree <= 2 ->
             stringResource(if (viewer) R.string.viewer_buffer_low else R.string.monitor_buffer_low, camera.bufferFree)
+        camera.releaseStills && camera.releasedFiles > 0 -> stringResource(R.string.still_released_count,
+            camera.releasedFiles, camera.bufferFree?.toString() ?: "—")
         camera.releaseStills -> stringResource(R.string.still_active, camera.bufferFree?.toString() ?: "—")
         camera.looksTethered() && camera.bufferFree != null -> stringResource(R.string.still_inactive, camera.bufferFree)
         else -> null

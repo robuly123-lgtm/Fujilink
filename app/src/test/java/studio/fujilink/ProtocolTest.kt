@@ -361,6 +361,36 @@ class ProtocolTest {
         }
     }
 
+    @Test fun fujiStillObjectFormatsCanCarryNonzeroAssociationType() {
+        // Fuji USB traces: offset 42 of ObjectInfo is nonzero even on individual images.
+        // Build the fixed part by offsets independent of the usual test dataset writer.
+        for ((format, ext, association) in listOf(Triple(0x3801, "JPG", 7),
+            Triple(0xb103, "RAF", 1), Triple(0x3812, "HIF", 1))) {
+            val p = still.copy(name = "TEST.$ext", format = format, width = 0, height = 0, thumbBytes = 1024)
+            val info = little(ByteArray(52)).apply {
+                putInt(0, FUJI_STILLS)
+                putShort(4, format.toShort())
+                putInt(8, p.bytes.toInt())
+                putShort(12, format.toShort())
+                putInt(14, 1024)
+                putShort(42, association.toShort())
+            }.array() + ptpText(p.name) + ByteArray(3)
+            val wire = Packets()
+            wire.received.add(ok(0))
+            wire.preflight(obj = info)
+            wire.received.add(ok(5))
+            val messages = mutableListOf<String>()
+            val pipe = PtpPipe(wire, Consent(releaseStills = true)) { messages.add(it) }
+            pipe.open()
+            val release = pipe.xt5StillRelease(XT5_TETHER_PID, stillDevice, stillCamera)!!
+            assertEquals(p, PtpData(info).photo("body", p.handle))
+            assertTrue(release.release(p) { true })
+            assertEquals("1400000001000b10050000000700000000000000", wire.deletes().single().asHex())
+            assertTrue(messages.any { "AssociationType=${association.hex()}" in it && "ProtectionStatus=0x0000" in it })
+            assertFalse(messages.any { p.name in it })
+        }
+    }
+
     @Test fun unsafeOrStaleStillTargetsCannotReachDeleteEvenWithConsent() {
         val wire = Packets()
         wire.received.add(ok(0))
@@ -392,7 +422,9 @@ class ProtocolTest {
             { preflight(store = storeInfo(name = "Live")) }, { preflight(store = storeInfo(name = "")) },
             { preflight(handles = intArrayOf(8)) }, { preflight(handles = intArrayOf(7, 7)) },
             { preflight(handles = intArrayOf(7, -1)) }, { preflight(handles = intArrayOf(7, FUJI_LIVE_HANDLE)) },
-            { preflight(obj = objectInfo(protection = 1)) }, { preflight(obj = objectInfo(association = 1)) },
+            { preflight(obj = objectInfo(protection = 1)) }, { preflight(obj = objectInfo(protection = 1, association = 7)) },
+            { preflight(obj = objectInfo(still.copy(format = 0x3001), association = 1)) },
+            { preflight(obj = objectInfo(still.copy(format = 0x3001), association = 0)) },
             { preflight(obj = objectInfo(still.copy(storage = 3))) },
             { preflight(obj = objectInfo(still.copy(bytes = 123))) },
             { preflight(obj = objectInfo(still.copy(name = "OTHER.jpg"))) },
@@ -406,6 +438,26 @@ class ProtocolTest {
             val release = pipe.xt5StillRelease(XT5_TETHER_PID, stillDevice, stillCamera)!!
             try { assertFalse(release.release(still) { true }) } catch (e: LinkError) { assertFalse(e is TransportLost) }
             assertTrue(wire.deletes().isEmpty())
+        }
+    }
+
+    @Test fun releaseWillNotSkipAnOlderEntryEvenIfTheCandidateAndItsPayloadAreValid() {
+        for (handles in listOf(intArrayOf(9, 7), intArrayOf(7, 9))) {
+            val wire = Packets()
+            wire.received.add(ok(0))
+            wire.preflight(handles = handles, obj = objectInfo(association = 7))
+            wire.received.add(ok(5))
+            val pipe = PtpPipe(wire, Consent(releaseStills = true)) {}
+            pipe.open()
+            val release = pipe.xt5StillRelease(XT5_TETHER_PID, stillDevice, stillCamera)!!
+            if (handles.first() == 7) {
+                assertTrue(release.release(still) { true })
+                assertEquals(7, little(wire.deletes().single()).getInt(12))
+            } else {
+                val ex = assertThrows(LinkError::class.java) { release.release(still) { true } }
+                assertEquals(tr(R.string.still_not_first), ex.detail)
+                assertTrue(wire.deletes().isEmpty())
+            }
         }
     }
 
