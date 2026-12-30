@@ -105,8 +105,11 @@ class LinkService : Service() {
                 keepAwake(true)
                 val options = app.prefs.state.value.copy(mode = session.mode)
                 val grant = if (failures == 0) session.consent else session.consent?.let { Consent(monitor = it.monitor) }
-                openCamera(hub.manager, session.usb, options, grant, app.diagnostic::note, failures == 0).use { port ->
-                    if (failures > 0) session.consent?.verifyReopened(port.info)
+                val context = currentCoroutineContext()
+                openCamera(hub.manager, session.usb, options, grant, app.diagnostic::note, failures == 0) {
+                    context.isActive && !session.closed
+                }.use { port ->
+                    if (failures > 0) session.consent?.verifySettings(port.info, reopened = true)
                     try {
                         if (!session.closed) TransferEngine(runtime, session, port, ::keepAwake, ::vibrate).run()
                     } catch (e: CancellationException) {

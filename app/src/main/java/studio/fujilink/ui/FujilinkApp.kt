@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +35,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import studio.fujilink.MainViewModel
 import studio.fujilink.R
 import studio.fujilink.core.*
+import studio.fujilink.usb.Consent
+import studio.fujilink.usb.RecordingTarget
 
 private enum class Tab(@StringRes val titleRes: Int) {
     MONITOR(R.string.tab_monitor), HOME(R.string.tab_connection), CAMERA(R.string.tab_camera),
@@ -169,7 +174,13 @@ private enum class Tab(@StringRes val titleRes: Int) {
                 Snackbar(it, containerColor = Raised, contentColor = White, shape = ButtonShape)
             }
         }
-        if (link.phase == Phase.CONFIRM) key(link.usbName) { RiskDialog(vm, settings.useViewfinder) }
+        if (link.phase == Phase.CONFIRM) key(link.usbName, link.xt5Confirmation) {
+            val prompt = link
+            val paused by vm.paused.collectAsStateWithLifecycle()
+            RiskDialog(settings.useViewfinder, prompt.xt5Confirmation != null, paused, vm::pause, vm::disconnect) {
+                vm.confirm(prompt, it)
+            }
+        }
         if (disconnect) {
             AlertDialog(onDismissRequest = { disconnect = false }, title = { Text(stringResource(R.string.disconnect_title)) },
                 text = { Text(stringResource(if (link.sessionMode == Mode.TETHER)
@@ -275,15 +286,25 @@ private enum class Tab(@StringRes val titleRes: Int) {
     }
 }
 
-@Composable private fun RiskDialog(vm: MainViewModel, useViewfinder: Boolean) {
+@Composable internal fun RiskDialog(
+    useViewfinder: Boolean, xt5: Boolean, paused: Boolean,
+    resume: () -> Unit, cancel: () -> Unit, connect: (Consent) -> Unit,
+) {
     var agreed by remember { mutableStateOf(false) }
-    var mirror by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(RecordingTarget.UNCHANGED) }
     var priority by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
     var monitor by remember(useViewfinder) { mutableStateOf(useViewfinder) }
     var previewCleanup by remember { mutableStateOf(false) }
-    var releaseStills by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = vm::disconnect, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val needsTransfer = recording != RecordingTarget.UNCHANGED
+    val changesSettings = needsTransfer || priority
+    val confirmed = !changesSettings || agreed
+    val targets = stringArrayResource(R.array.recording_targets)
+    fun start(release: Boolean) {
+        if (!confirmed || (paused && (needsTransfer || release))) return
+        connect(Consent(recording, priority, monitor, monitor && previewCleanup, releaseStills = release))
+    }
+    Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.padding(horizontal = 18.dp, vertical = 8.dp).widthIn(max = 640.dp).fillMaxWidth(),
             color = Panel, shape = CardShape) {
             Column(Modifier.padding(horizontal = 22.dp, vertical = 12.dp)) {
@@ -294,34 +315,52 @@ private enum class Tab(@StringRes val titleRes: Int) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
                     Text(stringResource(R.string.risk_body),
                         color = White, fontSize = 15.sp, lineHeight = 21.sp)
-                    Text(stringResource(if (monitor) R.string.risk_default_readonly else R.string.risk_viewfinder_off),
-                        Modifier.padding(top = 6.dp), color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-                    CheckLine(stringResource(R.string.risk_release_stills), releaseStills) { releaseStills = it; agreed = false }
-                    Text(stringResource(R.string.risk_release_note), color = Amber, fontSize = 12.sp, lineHeight = 17.sp)
-                    if (monitor) {
+                    if (!monitor) Text(stringResource(R.string.risk_viewfinder_off),
+                        Modifier.padding(top = 4.dp), color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+                    if (xt5) {
+                        RecordingPicker(recording, targets) { recording = it; agreed = false }
+                        if (paused) TextButton(resume) {
+                            Text(stringResource(R.string.queue_paused) + " · " + stringResource(R.string.action_resume))
+                        }
+                        Text(stringResource(R.string.risk_release_note), Modifier.padding(top = 5.dp),
+                            color = Amber, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                    if (xt5 && monitor) {
+                        HorizontalDivider(Modifier.padding(top = 9.dp), color = Divider)
+                        Text(stringResource(R.string.risk_default_readonly),
+                            Modifier.padding(top = 8.dp), color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
                         CheckLine(stringResource(R.string.risk_preview_cleanup), previewCleanup) { previewCleanup = it; agreed = false }
                         Text(stringResource(R.string.risk_preview_cleanup_note),
                             color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
                     }
-                    TextButton({ advanced = !advanced }, contentPadding = PaddingValues(0.dp)) {
+                    if (xt5) TextButton({ advanced = !advanced }, contentPadding = PaddingValues(0.dp)) {
                         Text(stringResource(if (advanced) R.string.risk_options_collapse else R.string.risk_options_expand))
                         Icon(if (advanced) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
                     }
-                    if (advanced || mirror || priority || (useViewfinder && !monitor)) {
+                    if (advanced || priority || (useViewfinder && !monitor)) {
                         if (useViewfinder) CheckLine(stringResource(R.string.risk_request_live), monitor) { monitor = it; previewCleanup = false; agreed = false }
-                        Text(stringResource(R.string.risk_write_warning), fontSize = 12.sp, color = Amber)
-                        CheckLine(stringResource(R.string.risk_request_raw_jpeg), mirror) { mirror = it; agreed = false }
                         CheckLine(stringResource(R.string.risk_request_camera_priority), priority) { priority = it; agreed = false }
                     }
-                    if (mirror || priority) CheckLine(stringResource(R.string.risk_confirm), agreed) { agreed = it }
+                    if (changesSettings) {
+                        if (needsTransfer) Text(stringResource(R.string.meta_save_location) + " · " + targets[recording.ordinal],
+                            fontSize = 13.sp, lineHeight = 17.sp,
+                            color = if (recording == RecordingTarget.PHONE_ONLY) Amber else Green)
+                        Text(stringResource(R.string.risk_write_warning), fontSize = 12.sp, lineHeight = 17.sp, color = Amber)
+                        CheckLine(stringResource(R.string.risk_confirm), agreed) { agreed = it }
+                    }
+                    if (advanced) TextButton({ start(release = false) }, enabled = confirmed && !(needsTransfer && paused)) {
+                        Text(stringResource(R.string.risk_apply_connect))
+                    }
                 }
-                Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(vm::disconnect) { Text(stringResource(R.string.action_cancel)) }
-                    Button({ vm.confirm(mirror, priority, monitor, previewCleanup, releaseStills) }, enabled = (!mirror && !priority) || agreed,
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    TextButton(cancel) { Text(stringResource(R.string.action_cancel)) }
+                    // Only this explicitly labelled action grants Still RAM release for this PTP session.
+                    Button({ start(release = xt5) }, enabled = confirmed && !(xt5 && paused),
+                        modifier = Modifier.weight(1f, fill = false), contentPadding = PaddingValues(14.dp, 8.dp),
                         shape = ButtonShape, colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Ink)) {
                         Text(stringResource(when {
-                            mirror || priority -> R.string.risk_apply_connect
+                            xt5 -> R.string.risk_release_stills
                             useViewfinder && monitor -> R.string.risk_start_monitor
                             else -> R.string.risk_collect_only
                         }))
@@ -330,6 +369,35 @@ private enum class Tab(@StringRes val titleRes: Int) {
             }
         }
     }
+}
+
+@Composable private fun RecordingPicker(selected: RecordingTarget, labels: Array<String>, select: (RecordingTarget) -> Unit) {
+    Text(stringResource(R.string.meta_save_location) + " · X-T5", Modifier.padding(top = 10.dp, bottom = 5.dp),
+        color = White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        RecordingTarget.entries.forEach { target ->
+            val current = selected == target
+            val icon = when (target) {
+                RecordingTarget.UNCHANGED -> Icons.Outlined.Tune
+                RecordingTarget.PHONE_AND_CARD -> Icons.Outlined.SdCard
+                RecordingTarget.PHONE_ONLY -> Icons.Outlined.Smartphone
+            }
+            Surface(Modifier.weight(1f).selectable(current, role = Role.RadioButton) {
+                if (!current) select(target)
+            }, shape = ButtonShape, border = BorderStroke(1.dp, if (current) Green else Divider),
+                color = if (current) Green.copy(alpha = .12f) else Ink,
+                contentColor = if (current) Green else White) {
+                Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 5.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(labels[target.ordinal], fontSize = 13.sp, lineHeight = 17.sp)
+                }
+            }
+        }
+    }
+    Text(stringArrayResource(R.array.recording_notes)[selected.ordinal], Modifier.padding(top = 6.dp),
+        color = if (selected == RecordingTarget.PHONE_ONLY) Amber else White, fontSize = 13.sp, lineHeight = 18.sp)
 }
 
 @Composable private fun CheckLine(text: String, checked: Boolean, change: (Boolean) -> Unit) {

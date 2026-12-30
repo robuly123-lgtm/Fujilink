@@ -192,6 +192,8 @@ internal class PtpData(data: ByteArray) {
         else -> null
     }
 
+    fun uint16Value(): Int? = if (b.remaining() == 2) u16() else null
+
     // Fuji CurrentState: count (u16) followed by count × (property u16, value u32).
     // Never use a value from this list as an object handle or as proof of card recording.
     fun fujiBufferChanged(): Boolean? {
@@ -207,13 +209,14 @@ internal class PtpData(data: ByteArray) {
     }
 
     /** Only permit known UINT16, writable, enumerated profile values on X-T5. */
-    fun writableOne(code: Int, allowed: Set<Int>): Boolean {
+    fun writableEnum(code: Int, current: Int, allowed: Set<Int>): Boolean {
+        if (current !in allowed || b.remaining() < 12) return false
         if (u16() != code || u16() != 4 || u8() != 1) return false
         u16()
-        if (u16() !in allowed || u8() != 2) return false
+        if (u16() != current || u8() != 2) return false
         val n = u16()
         if (n != allowed.size || b.remaining() != 2 * n) return false
-        return List(n) { u16() }.toSet() == allowed && 1 in allowed
+        return List(n) { u16() }.toSet() == allowed
     }
 }
 

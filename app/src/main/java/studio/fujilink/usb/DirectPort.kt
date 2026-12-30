@@ -27,10 +27,10 @@ internal class DirectPort private constructor(
 
     companion object {
         fun open(manager: UsbManager, device: UsbDevice, mode: Mode, consent: Consent?,
-                 trace: (String) -> Unit, allowReadAhead: Boolean): DirectPort {
+                 trace: (String) -> Unit, allowReadAhead: Boolean, active: () -> Boolean): DirectPort {
             val port = DirectPort(AndroidWire(manager, device), device, mode, consent, trace)
             try {
-                port.initialize(consent)
+                port.initialize(consent, active)
                 port.readAheadAllowed = allowReadAhead && port.fuji && mode == Mode.TETHER &&
                     device.productId == XT5_TETHER_PID && port.data.model.trim().equals("X-T5", true) &&
                     port.data.manufacturer.trim().equals("FUJIFILM", true) && port.info.usbMode == 5
@@ -42,7 +42,7 @@ internal class DirectPort private constructor(
         }
     }
 
-    private fun initialize(consent: Consent?) {
+    private fun initialize(consent: Consent?, active: () -> Boolean) {
         wire.drainStale().takeIf { it > 0 }?.let { trace(tr(R.string.usb_trace_drain_stale, it)) }
         pipe.open()
         data = PtpData(pipe.data(Op.DEVICE)).device()
@@ -59,15 +59,10 @@ internal class DirectPort private constructor(
             data.model.trim().equals("X-T5", true) && data.manufacturer.trim().equals("FUJIFILM", true)
         pollChanges = xt5 && Op.PROP in data.operations && Fuji.CHANGES in data.properties
         if (pollChanges) trace(tr(R.string.usb_trace_d212_scan))
-        if (consent != null && (consent.mirror || consent.cameraPriority)) {
-            if (!xt5 || !data.operations.containsAll(listOf(Op.PROP_DESC, Op.PROP, Op.SET_PROP))
-            ) throw ModeError(tr(R.string.usb_cannot_verify_tether_session))
-            if (consent.mirror) requestOne(Fuji.MEDIA, setOf(1, 2, 3, 4))
-            if (consent.cameraPriority) requestOne(Fuji.PRIORITY, setOf(1, 2))
-            refresh()
-            if ((consent.mirror && info.mediaRecord != 1) ||
-                (consent.cameraPriority && info.priority != 1))
-                throw ModeError(tr(R.string.usb_requested_setting_not_kept))
+        if (consent?.requestsSettings == true) {
+            if (!xt5) throw ModeError(tr(R.string.usb_cannot_verify_tether_session))
+            pipe.applyXt5Preferences(device.productId, data, info, active)
+            consent.verifySettings(refresh(), reopened = false)
         }
         if (xt5) {
             viewfinder = pipe.xt5Viewfinder(device.productId, data, info) { info }
@@ -77,17 +72,6 @@ internal class DirectPort private constructor(
                 }
             }
         }
-    }
-
-    private fun requestOne(code: Int, allowed: Set<Int>) {
-        val before = scalar(code)
-        if (before == 1) return
-        if (before !in allowed) throw ModeError(tr(R.string.usb_cannot_confirm_property, code.hex()))
-        if (code !in data.properties || !PtpData(pipe.data(Op.PROP_DESC, code, limit = 256)).writableOne(code, allowed))
-            throw ModeError(tr(R.string.usb_property_not_compatible, code.hex()))
-        pipe.requestCameraPreference(code)
-        if (scalar(code) != 1) throw ModeError(tr(R.string.usb_property_refused, code.hex()))
-        trace(tr(R.string.usb_trace_property_readback, code.hex()))
     }
 
     private fun property(code: Int): PtpData? {
@@ -136,7 +120,7 @@ internal class DirectPort private constructor(
         }
         info = info.copy(
             stores = stores, battery = battery(), usbMode = usbMode,
-            mediaRecord = scalar(Fuji.MEDIA), priority = scalar(Fuji.PRIORITY),
+            mediaRecord = property(Fuji.MEDIA)?.uint16Value(), priority = property(Fuji.PRIORITY)?.uint16Value(),
             bufferFree = freeSlots(),
         )
         return info

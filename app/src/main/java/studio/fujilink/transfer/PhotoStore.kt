@@ -16,6 +16,7 @@ import studio.fujilink.R
 import studio.fujilink.core.*
 import studio.fujilink.data.*
 import studio.fujilink.usb.CameraPort
+import studio.fujilink.usb.FUJI_STILLS
 import studio.fujilink.usb.PtpRefused
 import studio.fujilink.preview.Segment
 import studio.fujilink.preview.readExif
@@ -249,14 +250,27 @@ internal class PhotoStore(
                         }
                     }
                     try {
-                        val after = if (context.isActive) camera.inspect(p.handle) else null
-                        if (volatile && !p.sameObject(after) && after?.isGrowingFrom(p) != true) {
-                            sourceCheck = if (after == null) SOURCE_UNAVAILABLE else SOURCE_REPLACED
-                        } else {
-                            if (!p.sameObject(after)) throw IntegrityError(tr(R.string.source_changed))
-                            window.copy(p.bytes, independent::accept) { camera.reread(p, it) }
-                            source = independent.complete()
-                            sourceCheck = SOURCE_VERIFIED
+                        for (retry in 0..2) {
+                            try {
+                                val after = if (context.isActive) camera.inspect(p.handle) else null
+                                if (volatile && !p.sameObject(after) && after?.isGrowingFrom(p) != true) {
+                                    sourceCheck = if (after == null) SOURCE_UNAVAILABLE else SOURCE_REPLACED
+                                } else {
+                                    if (!p.sameObject(after)) throw IntegrityError(tr(R.string.source_changed))
+                                    window.copy(p.bytes, independent::accept) { camera.reread(p, it) }
+                                    source = independent.complete()
+                                    sourceCheck = SOURCE_VERIFIED
+                                }
+                                break
+                            } catch (e: PtpRefused) {
+                                // A shutter press can briefly block the next read. Never splice
+                                // two reads or discard contradictory data from a partial response.
+                                if (retry == 2 || !context.isActive || independent.count != 0L ||
+                                    !volatile || p.storage != FUJI_STILLS || camera.stillRelease == null ||
+                                    e.response !in listOf(0x2019, 0xa001, 0xa002)) throw e
+                                trace("${e.operation.hex()} → ${e.response.hex()} · ${retry + 1}/2")
+                                delay(70L * (retry + 1))
+                            }
                         }
                     } catch (e: PtpRefused) {
                         if (!volatile) throw e

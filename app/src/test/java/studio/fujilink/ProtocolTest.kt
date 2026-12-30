@@ -138,7 +138,7 @@ class ProtocolTest {
         val pipe = PtpPipe(bus) {}
         for (op in listOf(0x100b, 0x100c, 0x100d, 0x100e, 0x100f, 0x1016, 0x1018, 0x101c, 0x900c))
             assertThrows(IllegalArgumentException::class.java) { pipe.data(op) }
-        assertThrows(IllegalArgumentException::class.java) { pipe.requestCameraPreference(0xd208) }
+        assertThrows(IllegalArgumentException::class.java) { pipe.data(Op.SET_PROP, Fuji.MEDIA, 4) }
         assertThrows(IllegalArgumentException::class.java) { pipe.data(Op.PROP,0xdead) }
         assertTrue(bus.sent.isEmpty())
     }
@@ -176,9 +176,13 @@ class ProtocolTest {
         val d = little(ByteArray(20)).putShort(Fuji.MEDIA.toShort()).putShort(4).put(1)
             .putShort(4).putShort(4).put(2).putShort(4)
         for (i in 1..4) d.putShort(i.toShort())
-        assertTrue(PtpData(d.array()).writableOne(Fuji.MEDIA,setOf(1,2,3,4)))
+        val allowed = setOf(1, 2, 3, 4)
+        assertTrue(PtpData(d.array()).writableEnum(Fuji.MEDIA, 4, allowed))
+        assertFalse(PtpData(d.array()).writableEnum(Fuji.MEDIA, 1, allowed))
+        assertFalse(PtpData(d.array().copyOf(19)).writableEnum(Fuji.MEDIA, 4, allowed))
+        assertFalse(PtpData(d.array() + 0).writableEnum(Fuji.MEDIA, 4, allowed))
         d.put(4, 0)
-        assertFalse(PtpData(d.array()).writableOne(Fuji.MEDIA,setOf(1,2,3,4)))
+        assertFalse(PtpData(d.array()).writableEnum(Fuji.MEDIA, 4, allowed))
     }
 
     @Test fun fujiChangeListIsOnlyAHintAndMustBeComplete() {
@@ -196,61 +200,190 @@ class ProtocolTest {
         assertEquals(CameraEvent(0xc004, 90), parseEvent(event, event.size))
     }
 
-    @Test fun onlyConnectionPropertiesCanWriteOne() {
-        val w = Packets()
-        w.received.addAll(listOf(ok(0), ok(1), ok(2)))
-        val pipe = PtpPipe(w, Consent(mirror = true, cameraPriority = true)) {}
-        pipe.open()
-        for (code in listOf(Fuji.CHANGES, Fuji.FREE, Fuji.MODE, 0xd208, 0xd018, 0x500d)) {
-            assertThrows(IllegalArgumentException::class.java) { pipe.requestCameraPreference(code) }
+    private val settingsDevice get() = device.copy(operations = device.operations +
+        setOf(Op.PROP_DESC, Op.PROP, Op.SET_PROP), properties = setOf(Fuji.MODE, Fuji.PRIORITY, Fuji.MEDIA))
+
+    private fun descriptor(code: Int, current: Int, count: Int = 4) =
+        little(ByteArray(12 + 2 * count)).apply {
+            putShort(code.toShort()).putShort(4).put(1).putShort(count.toShort())
+            putShort(current.toShort()).put(2).putShort(count.toShort())
+            for (i in 1..count) putShort(i.toShort())
+        }.array()
+
+    private fun Packets.prop(tx: Int, value: Int) = dataset(Op.PROP, tx, byteArrayOf(value.toByte(), 0))
+    private fun Packets.writes() = sent.filter { little(it).getShort(6).toInt() == Op.SET_PROP }
+    private fun Packets.openSettings(choice: Consent?, trace: (String) -> Unit = {}): PtpPipe {
+        received.add(ok(0))
+        return PtpPipe(this, choice, trace = trace).also { it.open() }
+    }
+    private fun PtpPipe.configure(before: Int?, priority: Int = 1) =
+        applyXt5Preferences(XT5_TETHER_PID, settingsDevice, camera.copy(mediaRecord = before, priority = priority)) { true }
+
+    @Test fun phoneAndCardRequestsOneAndPhoneOnlyRequestsFourWithExactReadback() {
+        for ((target, wanted) in listOf(RecordingTarget.PHONE_AND_CARD to 1, RecordingTarget.PHONE_ONLY to 4)) {
+            for (before in 1..4) {
+                val w = Packets()
+                val log = mutableListOf<String>()
+                val pipe = w.openSettings(Consent(target), log::add)
+                if (before != wanted) {
+                    w.dataset(Op.PROP_DESC, 1, descriptor(Fuji.MEDIA, before))
+                    w.prop(2, 5)
+                    w.prop(3, before)
+                    w.received.add(ok(4))
+                    w.prop(5, wanted)
+                }
+                pipe.configure(before)
+                assertTrue(w.received.isEmpty())
+                assertTrue(w.deletes().isEmpty())
+                assertNull(pipe.xt5StillRelease(XT5_TETHER_PID, stillDevice, stillCamera))
+                if (before == wanted) {
+                    assertEquals(1, w.sent.size)
+                } else {
+                    assertEquals(listOf("1000000001001610040000000cd20000", "0e00000002001610040000000${wanted}00"),
+                        w.writes().map { it.asHex() })
+                    assertEquals("1000000001001510050000000cd20000", w.sent.last().asHex())
+                    assertTrue(log.last().contains("0x1015") && log.last().endsWith("$wanted"))
+                    assertFalse(log.any { it.contains("→ ${5 - wanted}") })
+                }
+                assertThrows(ModeError::class.java) { pipe.configure(before) }
+            }
         }
-        pipe.requestCameraPreference(Fuji.MEDIA)
-        pipe.requestCameraPreference(Fuji.PRIORITY)
-        assertEquals(5, w.sent.size)
-        assertEquals("1000000001001610010000000cd20000", w.sent[1].asHex())
-        assertEquals("0e00000002001610010000000100", w.sent[2].asHex())
-        assertEquals("10000000010016100200000007d20000", w.sent[3].asHex())
-        assertEquals("0e00000002001610020000000100", w.sent[4].asHex())
+    }
+
+    @Test fun validatesBothOptionsBeforeAnyWriteAndChangesPriorityBeforePhoneOnly() {
+        for (valid in listOf(false, true)) {
+            val w = Packets()
+            val pipe = w.openSettings(Consent(RecordingTarget.PHONE_ONLY, cameraPriority = true))
+            w.dataset(Op.PROP_DESC, 1, descriptor(Fuji.PRIORITY, 2, 2))
+            w.dataset(Op.PROP_DESC, 2, descriptor(Fuji.MEDIA, 1, if (valid) 4 else 3))
+            if (!valid) {
+                assertThrows(ModeError::class.java) { pipe.configure(1, 2) }
+                assertTrue(w.writes().isEmpty())
+                continue
+            }
+            w.prop(3, 5)
+            w.prop(4, 2)
+            w.received.add(ok(5))
+            w.prop(6, 1)
+            w.prop(7, 5)
+            w.prop(8, 1)
+            w.received.add(ok(9))
+            w.prop(10, 4)
+            pipe.configure(1, 2)
+            assertEquals(listOf("10000000010016100500000007d20000", "0e00000002001610050000000100",
+                "1000000001001610090000000cd20000", "0e00000002001610090000000400"),
+                w.writes().map { it.asHex() })
+            assertTrue(w.received.isEmpty())
+        }
     }
 
     @Test fun noPropertyWriteInReaderOrDefaultTetherSession() {
-        for (choice in listOf(null, Consent(), Consent(monitor = true))) {
+        for (choice in listOf(null, Consent(), Consent(monitor = true),
+                Consent(monitor = true, previewCleanup = true, releaseStills = true))) {
             val w = Packets()
-            w.received.add(ok(0))
-            val pipe = PtpPipe(w, choice) {}
-            pipe.open()
-            for (property in listOf(Fuji.MEDIA, Fuji.PRIORITY)) {
-                assertThrows(ModeError::class.java) { pipe.requestCameraPreference(property) }
-            }
+            val pipe = w.openSettings(choice)
+            assertThrows(ModeError::class.java) { pipe.configure(1) }
             assertEquals(1, w.sent.size)
         }
     }
 
-    @Test fun lostReplyNeverReplaysPreferenceEvenAcrossReconnect() {
-        val consent = Consent(mirror = true)
+    @Test fun cameraPriorityAloneCannotChangeSdRecording() {
         val w = Packets()
-        w.received.add(ok(0))
-        val pipe = PtpPipe(w, consent) {}
-        pipe.open()
-        assertThrows(ModeError::class.java) { pipe.requestCameraPreference(Fuji.PRIORITY) }
-        assertThrows(TransportLost::class.java) { pipe.requestCameraPreference(Fuji.MEDIA) }
-        assertThrows(ModeError::class.java) { pipe.requestCameraPreference(Fuji.MEDIA) }
-        assertEquals(3, w.sent.size)
-        val again = PtpPipe(w, consent) {}
-        w.received.add(ok(0))
-        again.open()
-        assertThrows(ModeError::class.java) { again.requestCameraPreference(Fuji.MEDIA) }
-        assertEquals(4, w.sent.size)
+        val pipe = w.openSettings(Consent(cameraPriority = true))
+        w.dataset(Op.PROP_DESC, 1, descriptor(Fuji.PRIORITY, 2, 2))
+        w.prop(2, 5)
+        w.prop(3, 2)
+        w.received.add(ok(4))
+        w.prop(5, 1)
+        pipe.configure(null, 2)
+        assertEquals(listOf("10000000010016100400000007d20000", "0e00000002001610040000000100"),
+            w.writes().map { it.asHex() })
+    }
+
+    @Test fun phoneOnlyRefusesUnconfirmedIdentityOrCapabilities() {
+        fun reject(pid: Int = XT5_TETHER_PID, d: DeviceDataset = settingsDevice,
+                   c: CameraInfo = camera.copy(mediaRecord = 1)) {
+            val w = Packets()
+            val pipe = w.openSettings(Consent(RecordingTarget.PHONE_ONLY))
+            assertThrows(ModeError::class.java) { pipe.applyXt5Preferences(pid, d, c) { true } }
+            assertEquals(1, w.sent.size)
+        }
+        reject(pid = 0x1234)
+        reject(d = settingsDevice.copy(manufacturer = "other"))
+        reject(d = settingsDevice.copy(model = "X-T4"))
+        reject(c = camera.copy(isFuji = false, mediaRecord = 1))
+        reject(c = camera.copy(usbMode = 6, mediaRecord = 1))
+        for (value in listOf(null, 0, 5)) reject(c = camera.copy(mediaRecord = value))
+        for (prop in listOf(Fuji.MODE, Fuji.MEDIA)) reject(d = settingsDevice.copy(properties = settingsDevice.properties - prop))
+        for (op in listOf(Op.PROP_DESC, Op.PROP, Op.SET_PROP))
+            reject(d = settingsDevice.copy(operations = settingsDevice.operations - op))
+    }
+
+    @Test fun phoneOnlyStopsBeforeWriteIfTheModeValueDescriptorOrSessionChanges() {
+        for (scenario in listOf("readonly", "type", "code", "stale", "enum", "truncated", "mode", "value", "stop")) {
+            val w = Packets()
+            val pipe = w.openSettings(Consent(RecordingTarget.PHONE_ONLY))
+            val desc = descriptor(Fuji.MEDIA, 1)
+            when (scenario) {
+                "readonly" -> desc[4] = 0
+                "type" -> desc[2] = 6
+                "code" -> desc[0] = 7
+                "stale" -> desc[7] = 3
+                "enum" -> desc[18] = 3
+            }
+            w.dataset(Op.PROP_DESC, 1, if (scenario == "truncated") desc.copyOf(7) else desc)
+            w.prop(2, if (scenario == "mode") 6 else 5)
+            w.prop(3, if (scenario == "value") 3 else 1)
+            assertThrows(ModeError::class.java) {
+                pipe.applyXt5Preferences(XT5_TETHER_PID, settingsDevice, camera.copy(mediaRecord = 1)) {
+                    scenario != "stop" || w.sent.size == 1
+                }
+            }
+            assertTrue(scenario, w.writes().isEmpty())
+        }
+    }
+
+    @Test fun lostReplyNeverReplaysPreferenceEvenAcrossReconnect() {
+        for (target in listOf(RecordingTarget.PHONE_ONLY, RecordingTarget.PHONE_AND_CARD)) {
+            for (scenario in listOf("lost", "refused", "wrong", "invalid")) {
+                val consent = Consent(target)
+                val w = Packets()
+                val pipe = w.openSettings(consent)
+                w.dataset(Op.PROP_DESC, 1, descriptor(Fuji.MEDIA, 3))
+                w.prop(2, 5)
+                w.prop(3, 3)
+                when (scenario) {
+                    "refused" -> w.received.add(header(3, 0x2019, 4))
+                    "wrong" -> { w.received.add(ok(4)); w.prop(5, 3) }
+                    "invalid" -> { w.received.add(ok(4)); w.dataset(Op.PROP, 5, byteArrayOf(target.mediaRecord!!.toByte())) }
+                }
+                val error = assertThrows(LinkError::class.java) { pipe.configure(3) }
+                assertEquals(scenario == "lost", error is TransportLost)
+                assertThrows(ModeError::class.java) { pipe.configure(3) }
+                val again = w.openSettings(consent)
+                assertThrows(ModeError::class.java) { again.configure(3) }
+                assertEquals(2, w.writes().size)
+                assertTrue(w.deletes().isEmpty())
+            }
+        }
     }
 
     @Test fun reopenChecksRequestedValuesWithoutIssuingAnotherWrite() {
         val info = CameraInfo("c", "X-T5", "", "", emptySet(), emptySet(), emptyList(),
             mediaRecord = 1, priority = 1)
-        val consent = Consent(mirror = true, cameraPriority = true)
-        consent.verifyReopened(info)
-        assertThrows(ModeError::class.java) { consent.verifyReopened(info.copy(mediaRecord = 4)) }
-        assertThrows(ModeError::class.java) { consent.verifyReopened(info.copy(priority = null)) }
-        Consent().verifyReopened(info.copy(mediaRecord = 4, priority = 2))
+        for (reopened in listOf(false, true)) {
+            for (target in RecordingTarget.entries) {
+                val consent = Consent(target, cameraPriority = true)
+                for (actual in listOf(null, 1, 2, 3, 4)) {
+                    val snapshot = info.copy(mediaRecord = actual)
+                    if (target == RecordingTarget.UNCHANGED || target.mediaRecord == actual)
+                        consent.verifySettings(snapshot, reopened)
+                    else assertThrows(ModeError::class.java) { consent.verifySettings(snapshot, reopened) }
+                }
+                assertThrows(ModeError::class.java) { consent.verifySettings(info.copy(priority = null), reopened) }
+            }
+            Consent().verifySettings(info.copy(mediaRecord = 4, priority = 2), reopened)
+        }
     }
 
     @Test fun partialCommandAbandonsWireWithoutFurtherTraffic() {
@@ -315,6 +448,30 @@ class ProtocolTest {
         dataset(Op.INFO, tx + 3, obj)
     }
     private fun Packets.deletes() = sent.filter { little(it).getShort(6).toInt() == Op.DELETE }
+
+    @Test fun aChangedOrUnknownRecordingDestinationBlocksRamReleaseWithoutRewritingTheCamera() {
+        val d = stillDevice.copy(properties = stillDevice.properties + Fuji.MEDIA)
+        for (target in listOf(RecordingTarget.PHONE_AND_CARD, RecordingTarget.PHONE_ONLY)) {
+            val expected = target.mediaRecord!!
+            val info = stillCamera.copy(mediaRecord = expected)
+            for (actual in listOf(5 - expected, null)) {
+                val w = Packets()
+                val pipe = w.openSettings(Consent(target, releaseStills = true))
+                assertNull(pipe.xt5StillRelease(XT5_TETHER_PID, d, info))
+                pipe.configure(expected)
+                assertNull(pipe.xt5StillRelease(XT5_TETHER_PID, stillDevice, info))
+                assertNull(pipe.xt5StillRelease(XT5_TETHER_PID, d, info.copy(mediaRecord = actual)))
+                val release = checkNotNull(pipe.xt5StillRelease(XT5_TETHER_PID, d, info))
+                w.prop(1, 5)
+                w.dataset(Op.STORE_INFO, 2, storeInfo())
+                if (actual == null) w.dataset(Op.PROP, 3, byteArrayOf()) else w.prop(3, actual)
+                val failure = assertThrows(LinkError::class.java) { release.release(still) { true } }
+                assertEquals(tr(R.string.usb_requested_setting_not_kept), failure.detail)
+                assertTrue(w.writes().isEmpty())
+                assertTrue(w.deletes().isEmpty())
+            }
+        }
+    }
 
     @Test fun stillPermissionIsIndependentSingleSessionAndRequiresFixedRamAndExactXt5() {
         val wire = Packets()
@@ -603,7 +760,7 @@ class ProtocolTest {
 
     @Test fun liveViewRequiresOptInExactIdentityModeStoreAndOperations() {
         val wire = Packets()
-        for (choice in listOf(null, Consent(), Consent(true, true), Consent(previewCleanup = true))) {
+        for (choice in listOf(null, Consent(), Consent(RecordingTarget.PHONE_AND_CARD, true), Consent(previewCleanup = true))) {
             assertNull(PtpPipe(wire, choice) {}.xt5Viewfinder(XT5_TETHER_PID, device, camera))
         }
         val pipe = PtpPipe(wire, Consent(monitor = true, previewCleanup = true)) {}

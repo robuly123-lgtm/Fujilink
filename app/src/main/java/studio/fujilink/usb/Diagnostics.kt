@@ -88,7 +88,7 @@ internal class Diagnostics {
     }.trim()
 
     fun export(state: LinkState): String = buildString {
-        appendLine("Fujilink 1.4.1 · Android API ${Build.VERSION.SDK_INT}")
+        appendLine("Fujilink 1.5.0 · Android API ${Build.VERSION.SDK_INT}")
         if (state.sessionMode == Mode.TETHER) {
             appendLine(tr(if (state.photosOnly) R.string.mode_instant else R.string.mode_live))
             appendLine(tr(if (state.camera?.releaseStills == true) R.string.trace_still_enabled else R.string.trace_still_disabled))

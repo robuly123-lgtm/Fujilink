@@ -19,10 +19,10 @@
     <string name="transfer_mode_summary">%1$s  ·  %2$s</string>
     <string name="camera_battery">电量 %1$d%%</string>
     <string name="camera_storage_free">存储 %1$d 剩余 %2$s</string>
-    <string name="media_record_raw_jpeg">机身报告 RAW + JPEG 写卡，请先试拍验卡</string>
+    <string name="media_record_raw_jpeg">机身设置：RAW + JPEG 写卡，请先试拍验卡</string>
     <string name="media_record_raw_only_dashboard">机身报告仅 RAW 写卡，请检查双格式</string>
     <string name="media_record_jpeg_only_dashboard">机身报告仅 JPEG 写卡，RAW 可能丢失</string>
-    <string name="media_record_none_dashboard">机身报告未写卡，断开可能丢失原图</string>
+    <string name="media_record_none_dashboard">机身设置：仅存手机，断开前请核对手机原图</string>
     <string name="media_record_unknown_dashboard">无法确认机身写卡，请用非重要照片试拍</string>
     <string name="camera_buffer_remaining"> · 缓存余 %1$d</string>
     <string name="camera_priority_usb_dashboard">\n当前为 USB 优先，实体快门可能不可用</string>

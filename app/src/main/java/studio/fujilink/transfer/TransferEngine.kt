@@ -83,9 +83,10 @@ internal class TransferEngine(
     private val tether = session.mode == Mode.TETHER
     private val viewfinder = if (tether && session.monitorRequested) port.viewfinder else null
     private val monitor = LiveMonitor(viewfinder, { if (!session.closed) hub.live.value = it }, trace)
-    private val verifiedTransfer = tether && session.releaseRequested &&
+    // Choosing a phone destination must work even with an old manual-only live-view filter.
+    private val verifiedTransfer = tether && (session.releaseRequested || session.recording != RecordingTarget.UNCHANGED) &&
         (session.verifiedCamera == null || session.verifiedCamera == port.info.identity)
-    private val release = if (verifiedTransfer) port.stillRelease else null
+    private val release = if (session.releaseRequested && verifiedTransfer) port.stillRelease else null
     // A late ObjectAdded, a manual import or a persisted newCapture flag is insufficient.
     // Only a real addition to this port's catalog after its baseline can qualify.
     private val protectedHandles = hashSetOf<Int>()
@@ -97,6 +98,8 @@ internal class TransferEngine(
     private var reconcileAfterRelease = false
     private var releaseIssue: String? = null
     private var releaseBlocked = false
+    // Only the completed file caught by a pause, never a sent or uncertain DeleteObject.
+    private var pausedRelease: Pair<TransferTask, Saved>? = null
     private fun options() = runtime.settings.value.forSession(session.photosOnly, verifiedTransfer)
     private var seenOptions = options()
     private var nextScan = 0L
@@ -209,6 +212,17 @@ internal class TransferEngine(
                     continue
                 }
             }
+            val held = pausedRelease
+            if (held != null) {
+                if (hub.paused.value && !releaseBlocked) {
+                    pollEvent(50)
+                    delay(60)
+                    continue
+                }
+                pausedRelease = null
+                if (!releaseBlocked) releaseVerified(held.first, held.second, resuming = true)
+                continue
+            }
             val currentOptions = options()
             fun eligible(task: TransferTask) =
                 task.error == null && task.remote.sameObject(catalog[task.remote.handle]) &&
@@ -277,7 +291,13 @@ internal class TransferEngine(
         }
     }
 
-    private fun settleTime(p: RemotePhoto) = (260L - (now() - (stableAt[p.handle] ?: 0L))).coerceAtLeast(0)
+    private fun settleTime(p: RemotePhoto): Long {
+        // The head of a confirmed RAM queue has two further size-checked USB reads
+        // and a final ObjectInfo check. Don't stall the shutter for a card-write delay.
+        val wait = if (release != null && !releaseBlocked && firstStill == p.handle &&
+            p.storage == FUJI_STILLS && p.handle in releasable && p.isReady()) 100L else 260L
+        return (wait - (now() - (stableAt[p.handle] ?: 0L))).coerceAtLeast(0)
+    }
 
     private fun checkHint() {
         if (now() >= nextHint && now() < nextScan && !session.closed) {
@@ -407,6 +427,8 @@ internal class TransferEngine(
             dirty = true
         }
         for (handle in removed) {
+            if (handle == pausedRelease?.first?.remote?.handle && !releaseBlocked)
+                blockRelease(tr(R.string.still_changed))
             releasable.remove(handle)
             if (awaitingRemoval.remove(handle) != null) {
                 releasedFiles++
@@ -487,6 +509,9 @@ internal class TransferEngine(
             val previous = port.info.stores.map { it.id }.toSet()
             val info = port.refresh()
             validateMode(info, session.mode)
+            // Preserve any outstanding originals even if recording settings drift mid-session.
+            if (tether && !session.recording.accepts(info.mediaRecord) && !releaseBlocked)
+                blockRelease(tr(R.string.usb_requested_setting_not_kept))
             if (release != null && !releaseBlocked && (previous != info.stores.map { it.id }.toSet() ||
                     info.readableStores().singleOrNull()?.confirmedStillRam != true || info.usbMode != 5))
                 blockRelease(tr(R.string.still_identity_unknown))
@@ -656,7 +681,11 @@ internal class TransferEngine(
                 }
                 nextScan = 0
             }
-            EVENT_OBJECT_REMOVED -> nextScan = 0
+            EVENT_OBJECT_REMOVED -> {
+                if (pausedRelease != null && event.handle == pausedRelease?.first?.remote?.handle && !releaseBlocked)
+                    blockRelease(tr(R.string.still_changed))
+                nextScan = 0
+            }
             EVENT_CAPTURE_COMPLETE, EVENT_UNREPORTED_STATUS -> {
                 nextScan = 0
                 nextReuseCheck = 0
@@ -672,6 +701,7 @@ internal class TransferEngine(
                 nextReuseCheck = 0
             }
             EVENT_STORAGE_INFO_CHANGED -> { nextScan = 0; nextStatus = 0 }
+            EVENT_DEVICE_PROP_CHANGED -> if (event.handle == Fuji.MEDIA) nextStatus = 0
             EVENT_STORE_FULL -> {
                 lastProblem = tr(R.string.problem_storage_full)
                 updateIssue()
@@ -727,14 +757,33 @@ internal class TransferEngine(
 
     // Outside the download retry loop: a lost acknowledgement must never repeat a deletion
     // or turn a published original back into a pending transfer.
-    private suspend fun releaseVerified(task: TransferTask, saved: Saved) {
+    private suspend fun releaseVerified(task: TransferTask, saved: Saved, resuming: Boolean = false) {
         val operation = release ?: return
         val p = task.remote
         if (releaseBlocked || !task.newCapture || p.storage != FUJI_STILLS || !releasable.remove(p.handle)) return
         val context = currentCoroutineContext()
-        fun active() = context.isActive && !session.closed && !hub.paused.value && !releaseBlocked && catalog[p.handle] == p
+        var paused = false
+        fun active(): Boolean {
+            if (hub.paused.value) paused = true
+            return !paused && context.isActive && !session.closed && !releaseBlocked && catalog[p.handle] == p
+        }
+        fun deferIfPaused(): Boolean {
+            if (!paused || session.closed || releaseBlocked || !context.isActive || catalog[p.handle] != p) return false
+            pausedRelease = task to saved
+            releasable.add(p.handle)
+            return true
+        }
         try {
+            if (resuming) {
+                // The phone file or the bytes behind a reused number could have changed
+                // while paused. Recheck both, even if the metadata is indistinguishable.
+                if (catalog[p.handle] != p || port.inspect(p.handle) != p) throw LinkError(tr(R.string.still_changed))
+                val check = VerifiedStream(p.bytes)
+                port.reread(p, check::accept)
+                if (check.complete() != Digest(p.bytes, saved.photo.sha256)) throw LinkError(tr(R.string.still_changed))
+            }
             if (!active() || !runtime.store.verifiedPublished(saved, p)) {
+                if (deferIfPaused()) return
                 if (!session.closed) {
                     releaseIssue = tr(R.string.still_retained)
                     trace(checkNotNull(releaseIssue))
@@ -753,7 +802,8 @@ internal class TransferEngine(
                     return
                 }
             }
-            if (!operation.release(p, ::active)) {
+            if (!active() || !operation.release(p, ::active)) {
+                if (deferIfPaused()) return
                 if (!session.closed) {
                     trace("Still RAM · ObjectFormat ${p.format.hex()}")
                     blockRelease(tr(R.string.still_identity_unknown))
@@ -773,6 +823,7 @@ internal class TransferEngine(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (session.recording != RecordingTarget.UNCHANGED) nextStatus = 0
             blockRelease(tr(R.string.still_release_failed, e.publicReason()))
         }
     }

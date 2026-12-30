@@ -27,6 +27,7 @@ import studio.fujilink.data.SOURCE_VERIFIED
 import studio.fujilink.ui.decodeViewfinder
 import studio.fujilink.usb.LiveFeed
 import studio.fujilink.usb.ReceivedPhoto
+import studio.fujilink.usb.RecordingTarget
 import studio.fujilink.usb.SessionQueue
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -58,11 +59,18 @@ class StartupModeTest {
             ui.onNodeWithContentDescription(label(R.string.action_more_tools)).performClick()
             ui.onNodeWithText(label(R.string.tab_settings)).performScrollTo().performClick()
             ui.onNodeWithText(label(R.string.instant_transfer_rules)).assertExists()
-            hub.state.value = LinkState(Phase.CONFIRM)
-            ui.onNodeWithText(label(R.string.risk_collect_only)).assertIsEnabled()
+            hub.state.value = LinkState(Phase.CONFIRM, xt5Confirmation = 1)
+            val connect = ui.onNodeWithText(label(R.string.risk_release_stills))
+            connect.assertIsDisplayed().assertIsEnabled()
             ui.onNodeWithText(label(R.string.risk_preview_cleanup)).assertDoesNotExist()
-            ui.onNodeWithText(label(R.string.risk_release_stills)).performScrollTo().assertIsOff().performClick().assertIsOn()
+            val choices = ui.activity.resources.getStringArray(R.array.recording_targets)
+            ui.onNodeWithText(choices[RecordingTarget.UNCHANGED.ordinal]).performScrollTo().assertIsSelected()
+            ui.onNodeWithText(choices[RecordingTarget.PHONE_ONLY.ordinal]).performClick().assertIsSelected()
+            connect.assertIsNotEnabled()
+            ui.onNodeWithText(label(R.string.risk_preview_cleanup)).assertDoesNotExist()
             ui.onNodeWithText(label(R.string.risk_release_note)).performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText(label(R.string.risk_confirm)).performScrollTo().performClick()
+            connect.assertIsEnabled()
             val session = SessionQueue("usb", Mode.TETHER, false)
             hub.state.value = LinkState(Phase.READY, sessionMode = Mode.TETHER, monitorSession = session.monitorSession,
                 photosOnly = session.photosOnly)
@@ -169,12 +177,12 @@ class NavigationTest {
             compose.waitForIdle()
             assertEquals(original.readBackSource, app.prefs.state.value.readBackSource)
             compose.onNodeWithText(s(R.string.back_to_monitor)).performClick()
-            app.hub.state.value = LinkState(Phase.CONFIRM)
+            app.hub.state.value = LinkState(Phase.CONFIRM, xt5Confirmation = 1)
             compose.onNodeWithText(s(R.string.risk_title)).assertIsDisplayed()
-            compose.onNodeWithText(s(R.string.risk_start_monitor)).assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.risk_release_stills)).assertIsDisplayed()
             compose.onNodeWithText(s(R.string.risk_options_expand)).performScrollTo().performClick()
-            compose.onNodeWithText(s(R.string.risk_request_raw_jpeg)).performScrollTo().performClick()
-            compose.onNodeWithText(s(R.string.risk_apply_connect)).assertIsDisplayed().assertIsNotEnabled()
+            target(RecordingTarget.PHONE_AND_CARD).performScrollTo().performClick()
+            compose.onNodeWithText(s(R.string.risk_release_stills)).assertIsDisplayed().assertIsNotEnabled()
             compose.onNodeWithText(s(R.string.action_cancel)).assertIsDisplayed().performClick()
         } finally {
             app.prefs.edit { original }
@@ -308,31 +316,96 @@ class NavigationTest {
         }
     }
 
+    private fun target(choice: RecordingTarget) = compose.onNodeWithText(
+        compose.activity.resources.getStringArray(R.array.recording_targets)[choice.ordinal])
+
+    @Test fun storageOptionsResetConsentWhileTheDefaultActionReleasesVerifiedCaptures() {
+        val app = compose.activity.application as Fujilink
+        val original = app.prefs.state.value
+        try {
+            hub.state.value = LinkState(Phase.CONFIRM, "usb", xt5Confirmation = 1)
+            val unchanged = target(RecordingTarget.UNCHANGED)
+            val card = target(RecordingTarget.PHONE_AND_CARD)
+            val phone = target(RecordingTarget.PHONE_ONLY)
+            val consent = compose.onNodeWithText(s(R.string.risk_confirm))
+            val apply = compose.onNodeWithText(s(R.string.risk_release_stills))
+            val notes = compose.activity.resources.getStringArray(R.array.recording_notes)
+            assertEquals(RecordingTarget.entries.size, notes.size)
+            unchanged.performScrollTo().assertIsSelected()
+            apply.assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithText(s(R.string.risk_apply_connect)).assertDoesNotExist()
+            card.assertIsNotSelected().performClick().assertIsSelected()
+            compose.onNodeWithText(s(R.string.risk_request_raw_jpeg)).performScrollTo().assertIsDisplayed()
+            apply.assertIsNotEnabled()
+            consent.performScrollTo().assertIsOff().performClick()
+            apply.assertIsEnabled()
+            phone.performScrollTo().performClick().assertIsSelected()
+            card.assertIsNotSelected()
+            unchanged.assertIsNotSelected()
+            compose.onNodeWithText(notes[RecordingTarget.PHONE_ONLY.ordinal]).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.risk_request_raw_jpeg)).assertDoesNotExist()
+            compose.onNodeWithText(s(R.string.risk_preview_cleanup)).performScrollTo().assertIsOff()
+            consent.performScrollTo().assertIsOff().performClick()
+            apply.assertIsEnabled()
+            compose.onNodeWithText(s(R.string.risk_preview_cleanup)).performScrollTo().performClick()
+            apply.assertIsNotEnabled()
+            unchanged.performScrollTo().performClick().assertIsSelected()
+            consent.assertDoesNotExist()
+            apply.assertIsEnabled()
+            phone.performScrollTo().performClick()
+            consent.performScrollTo().assertIsOff().performClick()
+            hub.state.value = LinkState(Phase.CONFIRM, "usb", xt5Confirmation = 2)
+            unchanged.performScrollTo().assertIsSelected()
+            consent.assertDoesNotExist()
+            compose.onNodeWithText(s(R.string.risk_preview_cleanup)).performScrollTo().assertIsOff()
+            apply.assertIsEnabled()
+            assertEquals(original, app.prefs.state.value)
+        } finally { hub.state.value = LinkState() }
+    }
+
+    @Test fun explicitPhoneDestinationRequiresResumingAPausedQueue() {
+        val previous = hub.paused.value
+        try {
+            hub.paused.value = true
+            hub.state.value = LinkState(Phase.CONFIRM, xt5Confirmation = 1)
+            target(RecordingTarget.PHONE_ONLY).performScrollTo().performClick()
+            compose.onNodeWithText(s(R.string.risk_confirm)).performScrollTo().performClick()
+            compose.onNodeWithText(s(R.string.risk_release_stills)).assertIsNotEnabled()
+            assertTrue(hub.paused.value)
+            compose.onNodeWithText(s(R.string.queue_paused) + " · " + s(R.string.action_resume))
+                .performScrollTo().performClick()
+            compose.onNodeWithText(s(R.string.risk_release_stills)).assertIsEnabled()
+            assertFalse(hub.paused.value)
+        } finally {
+            hub.state.value = LinkState()
+            hub.paused.value = previous
+        }
+    }
+
     @Test fun defaultConsentNeverEnablesPreferenceWritesWithoutAnExtraConfirmation() {
         val states = hub.state
         try {
-            states.value = LinkState(Phase.CONFIRM)
+            states.value = LinkState(Phase.CONFIRM, xt5Confirmation = 1)
             compose.onNodeWithText(s(R.string.risk_title), substring = true).assertIsDisplayed()
-            compose.onNodeWithText(s(R.string.risk_start_monitor)).assertIsEnabled()
             val cleanup = compose.onNodeWithText(s(R.string.risk_preview_cleanup))
             val release = compose.onNodeWithText(s(R.string.risk_release_stills))
-            release.performScrollTo().assertIsOff().performClick().assertIsOn()
+            release.assertIsDisplayed().assertIsEnabled()
             cleanup.performScrollTo().assertIsOff().performClick().assertIsOn()
             compose.onNodeWithText(s(R.string.risk_options_expand)).performScrollTo().performClick()
             compose.onNodeWithText(s(R.string.risk_request_live)).performScrollTo().performClick()
             cleanup.assertDoesNotExist()
-            compose.onNodeWithText(s(R.string.risk_collect_only)).assertIsEnabled()
+            release.assertIsEnabled()
             compose.onNodeWithText(s(R.string.risk_request_camera_priority)).performScrollTo().performClick()
-            compose.onNodeWithText(s(R.string.risk_apply_connect)).assertIsNotEnabled()
+            release.assertIsNotEnabled()
             compose.onNodeWithText(s(R.string.risk_confirm)).performScrollTo().performClick()
-            compose.onNodeWithText(s(R.string.risk_apply_connect)).assertIsEnabled()
-            compose.onNodeWithText(s(R.string.risk_request_raw_jpeg)).performScrollTo().performClick()
-            compose.onNodeWithText(s(R.string.risk_apply_connect)).assertIsNotEnabled()
+            release.assertIsEnabled()
+            target(RecordingTarget.PHONE_AND_CARD).performScrollTo().performClick()
+            release.assertIsNotEnabled()
             compose.onNodeWithText(s(R.string.action_cancel)).performClick()
             compose.onNodeWithText(s(R.string.status_disconnected)).assertIsDisplayed()
-            states.value = LinkState(Phase.CONFIRM)
+            states.value = LinkState(Phase.CONFIRM, xt5Confirmation = 2)
             cleanup.performScrollTo().assertIsOff()
-            release.performScrollTo().assertIsOff()
+            release.assertIsEnabled()
         } finally { states.value = LinkState() }
     }
 
@@ -353,6 +426,8 @@ class NavigationTest {
             hub.state.value = LinkState(Phase.CONFIRM)
             compose.onNodeWithText(s(R.string.risk_viewfinder_off)).assertIsDisplayed()
             compose.onNodeWithText(s(R.string.risk_collect_only)).assertIsEnabled()
+            compose.onNodeWithText(s(R.string.risk_release_stills)).assertDoesNotExist()
+            target(RecordingTarget.PHONE_ONLY).assertDoesNotExist()
             compose.onNodeWithText(s(R.string.risk_request_live)).assertDoesNotExist()
             compose.onNodeWithText(s(R.string.risk_preview_cleanup)).assertDoesNotExist()
             compose.onNodeWithText(s(R.string.action_cancel)).performClick()

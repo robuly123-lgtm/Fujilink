@@ -1,5 +1,19 @@
 # Changelog / 更新日志
 
+## 1.5.0 — 2026-12-30
+
+### 中文
+
+- **默认自动释放 X-T5 联机缓存。** 即拍即传和实时监看直接点主连接按钮，无需另勾选。用机身快门拍照，手机优先收取本次新拍的全部支持格式。手机落盘、源复读、发布及复核通过后，逐个移出机身临时副本。SD 卡和连接前的照片不受清理影响。更多选项可停用本次释放。
+- **自选机身是否保留新照片。** 默认沿用机身设置。选择「手机 + SD 卡」或「仅存手机」并确认后，应用请求相应记录方式并核对读回值。设置可能在断开后保留。请实际验卡；未写卡时手机可能是唯一副本。
+- 缩短已确认联机内存中队首新照片的等待时间。相机短暂忙且复读尚未收到数据时会有限重试；暂停时刚存完的照片在恢复后重新核对两端再释放。原图队列处理完再恢复取景，清除临时预览仍需另行选择。高速连拍仍可能暂时拍满，实际 X-T5 表现待验证。
+
+### English
+
+- **Automatic X-T5 buffer release is now the default.** Use the main connection button in either tether mode. Fujilink prioritizes new originals in all supported formats and releases each temporary copy after saving, rereading both sides and checking the published file. SD card photos and captures already present at connection are excluded. More options lets you connect without release.
+- **Choose whether the camera keeps new photos on the SD card.** Keep the current camera setting by default, or confirm phone plus SD card or phone only. Fujilink checks the reported setting. It may persist after disconnecting. Check the actual card; the phone may hold the only copy. New destination controls are in Chinese.
+- Shortened the wait for the first eligible file in the RAM queue. A busy camera gets up to two retries before any reread data arrives. If a pause interrupts release, both copies are rechecked on resume. Originals take priority over live view. Preview cleanup still requires separate consent. Fast bursts can still fill the buffer temporarily. Real X-T5 verification is pending.
+
 ## 1.4.1 — 2026-12-30
 
 ### 中文

@@ -37,6 +37,7 @@ internal sealed interface Command {
 internal open class SessionQueue(
     val deviceName: String, val mode: Mode, val monitorRequested: Boolean = false,
     val releaseRequested: Boolean = false,
+    val recording: RecordingTarget = RecordingTarget.UNCHANGED,
 ) {
     // Keep the same launch across transport retries, even if the USB name is reused.
     val monitorSession = if (mode == Mode.TETHER) System.nanoTime() else null
@@ -70,7 +71,8 @@ internal open class SessionQueue(
 }
 
 internal class Connection(val usb: UsbDevice, mode: Mode, val consent: Consent?) :
-    SessionQueue(usb.deviceName, mode, consent?.monitor == true, consent?.releaseStills == true) {
+    SessionQueue(usb.deviceName, mode, consent?.monitor == true, consent?.releaseStills == true,
+        consent?.recording ?: RecordingTarget.UNCHANGED) {
     var detachedReason: String? = null
 }
 
@@ -213,13 +215,23 @@ internal class LinkHub(private val app: Fujilink) {
         diagnostic.inspect(device, true)
         if (app.prefs.state.value.mode == Mode.TETHER ||
             (device.vendorId == FUJI_VID && device.productId == XT5_TETHER_PID)) {
-            state.value = LinkState(Phase.CONFIRM, device.deviceName, message = tr(R.string.usb_confirm_write_risk))
+            requestConfirmation(device, tr(R.string.usb_confirm_write_risk))
         } else start(device, null)
     }
 
-    fun confirm(consent: Consent) {
+    private fun requestConfirmation(device: UsbDevice, message: String) {
+        val xt5 = device.vendorId == FUJI_VID && device.productId == XT5_TETHER_PID
+        state.value = LinkState(Phase.CONFIRM, device.deviceName, message = message,
+            xt5Confirmation = if (xt5) ++nonce else null)
+    }
+
+    fun confirm(prompt: LinkState, consent: Consent) {
         val d = awaiting ?: return
-        if (state.value.phase != Phase.CONFIRM) return
+        if (state.value !== prompt || prompt.phase != Phase.CONFIRM || prompt.usbName != d.deviceName) return
+        if (consent.releaseStills || consent.requestsSettings || consent.previewCleanup) {
+            if (prompt.xt5Confirmation == null || d.vendorId != FUJI_VID || d.productId != XT5_TETHER_PID) return
+        }
+        if ((consent.releaseStills || consent.recording != RecordingTarget.UNCHANGED) && paused.value) return
         if (!attached(d)) return stop(tr(R.string.usb_replug_cable))
         if (!manager.hasPermission(d)) return denied(d, tr(R.string.usb_permission_expired_reauthorize))
         app.prefs.edit { it.copy(mode = Mode.TETHER) }
@@ -285,7 +297,7 @@ internal class LinkHub(private val app: Fujilink) {
             state.value = LinkState(message = tr(R.string.usb_session_closed_message))
         } else if (cause is NeedsTether && !requested) {
             awaiting = connection.usb
-            state.value = LinkState(Phase.CONFIRM, connection.usb.deviceName, message = cause.detail)
+            requestConfirmation(connection.usb, cause.detail)
         } else if (cause != null) {
             dismissed = connection.usb.deviceName
             val detail = cause.publicReason()

@@ -24,10 +24,7 @@ internal class PtpPipe(
     private val pause: (Long) -> Unit = { Thread.sleep(it) }, private val trace: (String) -> Unit,
 ) {
     private val grant = consent?.claim()
-    private val writable = mutableSetOf<Int>().apply {
-        if (grant?.mirror == true) add(Fuji.MEDIA)
-        if (grant?.cameraPriority == true) add(Fuji.PRIORITY)
-    }
+    private var preferencesAvailable = grant?.requestsSettings == true
     private val allowMonitor = consent?.monitor == true
     private var allowPreviewCleanup = grant?.previewCleanup == true && allowMonitor
     private var allowStillRelease = grant?.releaseStills == true
@@ -115,7 +112,7 @@ internal class PtpPipe(
     }
 
     fun close(): Boolean {
-        writable.clear()
+        preferencesAvailable = false
         allowPreviewCleanup = false
         allowStillRelease = false
         if (!session) return !poisoned
@@ -153,7 +150,9 @@ internal class PtpPipe(
             camera.readableStores().singleOrNull()?.let {
                 it.id == FUJI_STILLS && it.volatile && it.confirmedStillRam
             } == true
-        if (!allowStillRelease || productId != XT5_TETHER_PID || !eligible(info) ||
+        if (!allowStillRelease || preferencesAvailable || productId != XT5_TETHER_PID || !eligible(info) ||
+            (grant?.recording?.mediaRecord != null && (Fuji.MEDIA !in device.properties ||
+                !grant.recording.accepts(info.mediaRecord))) ||
             !device.manufacturer.trim().equals("FUJIFILM", true) || !device.model.trim().equals("X-T5", true) ||
             Fuji.MODE !in device.properties || !device.operations.containsAll(listOf(Op.PROP, Op.STORE_INFO,
                 Op.HANDLES, Op.INFO, Op.OBJECT, Op.DELETE))) return null
@@ -175,6 +174,13 @@ internal class PtpPipe(
                     if (PtpData(data(Op.PROP, Fuji.MODE)).scalar() != 5 ||
                         !PtpData(data(Op.STORE_INFO, FUJI_STILLS)).store(FUJI_STILLS, true).confirmedStillRam)
                         throw LinkError(tr(R.string.still_ram_changed))
+                    grant?.recording?.mediaRecord?.let { expected ->
+                        val actual = readPreference(Fuji.MEDIA)
+                        if (actual != expected) {
+                            trace("0x1015 · ${tr(R.string.diag_media_record, actual?.toString() ?: "?")}")
+                            throw LinkError(tr(R.string.usb_requested_setting_not_kept))
+                        }
+                    }
                     val listed = PtpData(data(Op.HANDLES, FUJI_STILLS, 0, 0)).stillHandles()
                     if (photo.handle !in listed) throw LinkError(tr(R.string.still_changed))
                     // Some Fuji bodies remove the oldest buffer entry regardless of the argument.
@@ -442,16 +448,48 @@ internal class PtpPipe(
         }
     }
 
-    /** The sole data-out path. No arbitrary commands, filenames, values or uploads. */
-    fun requestCameraPreference(property: Int) {
-        require(property == Fuji.MEDIA || property == Fuji.PRIORITY)
-        // Consume before sending: a timeout cannot prove the camera ignored the request.
-        if (!writable.remove(property)) throw ModeError(tr(R.string.ptp_readonly_guard))
-        val id = command(Op.SET_PROP, intArrayOf(property))
-        val payload = little(ByteArray(14)).putInt(14).putShort(2).putShort(Op.SET_PROP.toShort())
-            .putInt(id).putShort(1).array()
-        send(payload)
-        response(Op.SET_PROP, id)
-        trace(tr(R.string.ptp_trace_property_requested, property.hex()))
+    private fun readPreference(code: Int) = PtpData(data(Op.PROP, code)).uint16Value()
+
+    /** The only data-out path. The caller cannot supply a property or a value. */
+    fun applyXt5Preferences(productId: Int, device: DeviceDataset, info: CameraInfo, active: () -> Boolean) {
+        if (grant == null || !preferencesAvailable || !session || poisoned || previewTransaction != null)
+            throw ModeError(tr(R.string.ptp_readonly_guard))
+        // A timeout cannot prove the body ignored a command. Consume the whole grant before any I/O.
+        preferencesAvailable = false
+        if (productId != XT5_TETHER_PID || !info.isFuji || info.usbMode != 5 ||
+            !info.model.trim().equals("X-T5", true) || !device.model.trim().equals("X-T5", true) ||
+            !device.manufacturer.trim().equals("FUJIFILM", true) || Fuji.MODE !in device.properties ||
+            Op.PROP !in device.operations || !active()) throw ModeError(tr(R.string.usb_cannot_verify_tether_session))
+
+        // Validate all requested changes before writing either. Switch off SD recording last.
+        val changes = mutableListOf<Triple<Int, Int, Int>>()
+        fun prepare(code: Int, current: Int?, target: Int, allowed: Set<Int>) {
+            if (code !in device.properties || current == null || current !in allowed)
+                throw ModeError(tr(R.string.usb_cannot_confirm_property, code.hex()))
+            trace("${code.hex()} · $current → $target")
+            if (current == target) return
+            if (!device.operations.containsAll(listOf(Op.PROP_DESC, Op.SET_PROP)) ||
+                !PtpData(data(Op.PROP_DESC, code, limit = 256)).writableEnum(code, current, allowed))
+                throw ModeError(tr(R.string.usb_property_not_compatible, code.hex()))
+            changes.add(Triple(code, current, target))
+        }
+        if (grant.cameraPriority) prepare(Fuji.PRIORITY, info.priority, 1, setOf(1, 2))
+        grant.recording.mediaRecord?.let { prepare(Fuji.MEDIA, info.mediaRecord, it, setOf(1, 2, 3, 4)) }
+
+        for ((code, before, target) in changes) {
+            if (PtpData(data(Op.PROP, Fuji.MODE)).scalar() != 5 || readPreference(code) != before || !active())
+                throw ModeError(tr(R.string.usb_cannot_confirm_property, code.hex()))
+            val id = command(Op.SET_PROP, intArrayOf(code))
+            val payload = little(ByteArray(14)).putInt(14).putShort(2).putShort(Op.SET_PROP.toShort())
+                .putInt(id).putShort(target.toShort()).array()
+            send(payload)
+            response(Op.SET_PROP, id)
+            trace(if (code == Fuji.MEDIA) "0x1016 · ${tr(R.string.diag_media_record, target.toString())}"
+                else tr(R.string.ptp_trace_property_requested, code.hex()))
+            val actual = readPreference(code)
+            if (code == Fuji.MEDIA) trace("0x1015 · ${tr(R.string.diag_media_record, actual?.toString() ?: "?")}")
+            if (actual != target) throw ModeError(tr(R.string.usb_property_refused, code.hex()))
+            if (code == Fuji.PRIORITY) trace(tr(R.string.usb_trace_property_readback, code.hex()))
+        }
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,12 +27,70 @@ import studio.fujilink.data.Photo
 import studio.fujilink.data.SOURCE_BUSY
 import studio.fujilink.ui.MonitorScreen
 import studio.fujilink.ui.PhotoViewer
+import studio.fujilink.ui.RiskDialog
+import studio.fujilink.usb.Consent
+import studio.fujilink.usb.RecordingTarget
 import studio.fujilink.usb.ReceivedPhoto
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class ViewerTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun primaryActionGrantsOnlyVerifiedRamReleaseAcrossBothModesAndDestinations() {
+        ui.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+        ui.waitUntil(5000) { ui.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        val labels = ui.activity.resources.getStringArray(R.array.recording_targets)
+        val granted = mutableListOf<Consent>()
+        var live by mutableStateOf(false)
+        var xt5 by mutableStateOf(true)
+        ui.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                    key(live, xt5) { RiskDialog(live, xt5, false, {}, {}) { granted.add(it) } }
+                }
+            }
+        }
+        fun node(id: Int) = ui.onNodeWithText(ui.activity.getString(id))
+        for (monitor in listOf(false, true)) {
+            ui.runOnIdle { live = monitor }
+            val main = node(R.string.risk_release_stills)
+            node(R.string.risk_title).assertIsDisplayed()
+            node(R.string.risk_release_note).performScrollTo().assertIsDisplayed()
+            for (target in RecordingTarget.entries) {
+                if (target != RecordingTarget.UNCHANGED) {
+                    ui.onNodeWithText(labels[target.ordinal]).performScrollTo().performClick()
+                    main.assertIsNotEnabled()
+                    node(R.string.risk_write_warning).performScrollTo().assertIsDisplayed()
+                    node(R.string.risk_confirm).performScrollTo().performClick()
+                }
+                main.assertIsDisplayed().assertIsEnabled().performClick()
+                ui.runOnIdle {
+                    val choice = granted.single()
+                    assertTrue(choice.releaseStills)
+                    assertFalse(choice.previewCleanup)
+                    assertFalse(choice.cameraPriority)
+                    assertEquals(target, choice.recording)
+                    assertEquals(monitor, choice.monitor)
+                    granted.clear()
+                }
+            }
+            node(R.string.risk_options_expand).performScrollTo().performClick()
+            node(R.string.risk_apply_connect).performScrollTo().performClick()
+            ui.runOnIdle {
+                assertFalse(granted.single().releaseStills)
+                assertEquals(RecordingTarget.PHONE_ONLY, granted.single().recording)
+                granted.clear()
+            }
+        }
+        ui.runOnIdle { xt5 = false }
+        node(R.string.risk_release_stills).assertDoesNotExist()
+        node(R.string.risk_start_monitor).performClick()
+        ui.runOnIdle {
+            assertFalse(granted.single().releaseStills)
+            assertFalse(granted.single().requestsSettings)
+        }
+    }
 
     @Test fun cardAndSourceWarningsStayVisibleOnCompactPhotoScreen() {
         ui.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }

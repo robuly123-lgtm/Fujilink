@@ -20,10 +20,10 @@
     <string name="monitor_disconnect_steps">停拍 → 等校验完成 → 点上方连接状态 → 断开\n等会话关闭再关相机、拔线。直接拔线可能使相机无法关机</string>
     <string name="monitor_buffer_full">相机缓存已满，请停止拍摄并核对原图</string>
     <string name="monitor_buffer_low">缓存仅余 %1$d，请暂停拍摄</string>
-    <string name="monitor_media_none">机身报告未写卡，断开前请核对手机原图</string>
+    <string name="monitor_media_none">机身设置：仅存手机，断开前请核对原图</string>
     <string name="monitor_media_jpeg">机身报告仅 JPEG 写卡，请核对 RAW</string>
     <string name="monitor_media_raw">机身报告仅 RAW 写卡，请核对 JPEG</string>
-    <string name="monitor_media_raw_jpeg">机身报告 RAW + JPEG 写卡，请先试拍验卡</string>
+    <string name="monitor_media_raw_jpeg">机身设置：RAW + JPEG 写卡，请试拍验卡</string>
     <string name="monitor_media_unknown">机身写卡状态未知，请先试拍验卡</string>
     <string name="monitor_priority_usb">\nUSB 优先，机身快门可能不可用</string>
     <string name="status_disconnected">未连接</string>

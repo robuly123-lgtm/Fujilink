@@ -46,10 +46,10 @@ data class Options(
 ) {
     val rule get() = if (mode == Mode.READER) readerRule else tetherRule
     // A session choice must not overwrite the user's reader or live-view import preferences.
-    fun forSession(photosOnly: Boolean, releaseStills: Boolean = false) = if (photosOnly || releaseStills)
+    fun forSession(photosOnly: Boolean, verifyCaptures: Boolean = false) = if (photosOnly || verifyCaptures)
         copy(mode = Mode.TETHER, tetherRule = Selection.NEW, auto = true, filter = Filter.ALL,
             useViewfinder = !photosOnly, autoPreview = photosOnly || autoPreview,
-            readBackSource = releaseStills || readBackSource) else this
+            readBackSource = verifyCaptures || readBackSource) else this
     fun withRule(value: Selection) = if (mode == Mode.READER) copy(readerRule = value) else copy(tetherRule = value)
     fun accepts(photo: RemotePhoto, isNew: Boolean): Boolean =
         auto && rule != Selection.MANUAL && (isNew || rule == Selection.UNSEEN) &&
@@ -184,6 +184,8 @@ data class LinkState(
     val reason: String? = null, val suggestedMode: Mode? = null, val transferIssue: String? = null,
     val monitorSession: Long? = null, val photosOnly: Boolean = false,
     val verifiedTransfer: Boolean = false,
+    // A new prompt must discard earlier decisions even if Android reuses the same USB path.
+    val xt5Confirmation: Int? = null,
 ) {
     val connected get() = phase == Phase.SCANNING || phase == Phase.READY
     val busy get() = phase == Phase.PERMISSION || phase == Phase.OPENING || phase == Phase.RECONNECTING ||

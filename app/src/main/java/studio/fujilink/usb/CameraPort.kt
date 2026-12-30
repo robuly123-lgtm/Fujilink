@@ -33,22 +33,32 @@ internal fun interface StillRelease {
     fun release(photo: RemotePhoto, active: () -> Boolean): Boolean
 }
 
+/** D20C controls SD recording of future tethered captures, independently of RAM cleanup. */
+internal enum class RecordingTarget(val mediaRecord: Int?) {
+    UNCHANGED(null), PHONE_AND_CARD(1), PHONE_ONLY(4);
+
+    fun accepts(actual: Int?) = mediaRecord == null || mediaRecord == actual
+}
+
 /** Only the first PTP session can use these choices, even if the same cable stays connected. */
 internal class Consent(
-    val mirror: Boolean = false, val cameraPriority: Boolean = false, val monitor: Boolean = false,
+    val recording: RecordingTarget = RecordingTarget.UNCHANGED,
+    val cameraPriority: Boolean = false, val monitor: Boolean = false,
     /** User allowed removing only the transient X-T5 live preview object after each frame. */
     val previewCleanup: Boolean = false,
     val releaseStills: Boolean = false,
 ) {
+    val requestsSettings get() = recording != RecordingTarget.UNCHANGED || cameraPriority
     private var claimed = false
     @Synchronized fun claim(): Consent? {
         if (claimed) return null
         claimed = true
         return this
     }
-    fun verifyReopened(info: CameraInfo) {
-        if ((mirror && info.mediaRecord != 1) || (cameraPriority && info.priority != 1))
-            throw ModeError(tr(R.string.usb_reopen_settings_unconfirmed))
+    fun verifySettings(info: CameraInfo, reopened: Boolean) {
+        if (!recording.accepts(info.mediaRecord) || (cameraPriority && info.priority != 1))
+            throw ModeError(tr(if (reopened) R.string.usb_reopen_settings_unconfirmed
+                else R.string.usb_requested_setting_not_kept))
     }
 }
 
@@ -196,13 +206,14 @@ internal fun validateMode(info: CameraInfo, mode: Mode) {
 
 internal fun openCamera(
     manager: UsbManager, device: UsbDevice, options: Options, consent: Consent?,
-    trace: (String) -> Unit, firstConnection: Boolean = true,
+    trace: (String) -> Unit, firstConnection: Boolean, active: () -> Boolean,
 ): CameraPort {
     if (!manager.hasPermission(device)) throw LinkError(tr(R.string.usb_permission_expired))
     if (device.ptp() == null) throw ModeError(tr(R.string.usb_no_ptp_mtp_interface))
     if (options.mode == Mode.TETHER && consent == null) throw NeedsTether()
     val fuji = device.vendorId == FUJI_VID
-    if (!fuji && consent != null && (consent.cameraPriority || consent.mirror))
+    if (consent?.requestsSettings == true &&
+        (!fuji || device.productId != XT5_TETHER_PID || options.mode != Mode.TETHER || !firstConnection))
         throw ModeError(tr(R.string.usb_optional_requests_only_xt5))
     // MtpDevice.open() sends OpenSession itself. Probe Fuji capabilities without opening
     // a session first, so a tether PID cannot silently slip through the reader workflow.
@@ -224,5 +235,5 @@ internal fun openCamera(
             trace(tr(R.string.usb_trace_mtp_fallback, e.publicReason()))
         }
     }
-    return DirectPort.open(manager, device, options.mode, consent, trace, firstConnection && !options.forcePtp)
+    return DirectPort.open(manager, device, options.mode, consent, trace, firstConnection && !options.forcePtp, active)
 }
