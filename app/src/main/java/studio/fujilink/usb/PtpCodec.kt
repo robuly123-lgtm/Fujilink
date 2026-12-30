@@ -125,11 +125,15 @@ internal class PtpData(data: ByteArray) {
         return n
     }
     fun ids() = IntArray(count(4)) { i32() }
-    fun stillHandles(allowLiveInScan: Boolean = false): IntArray {
+    fun captureHandles(allowLive: Boolean): IntArray {
         val ids = ids()
-        if (b.hasRemaining() || ids.any { it <= 0 && !(allowLiveInScan && it == FUJI_LIVE_HANDLE) } ||
+        if (b.hasRemaining() || ids.any { it <= 0 && !(allowLive && it == FUJI_LIVE_HANDLE) } ||
             ids.toSet().size != ids.size)
             throw LinkError(tr(R.string.still_list_invalid))
+        return ids
+    }
+    fun stillHandles(allowLiveInScan: Boolean = false): IntArray {
+        val ids = captureHandles(allowLiveInScan)
         return if (allowLiveInScan && FUJI_LIVE_HANDLE in ids) ids.filter { it != FUJI_LIVE_HANDLE }.toIntArray() else ids
     }
     private fun codes() = buildSet { repeat(count(2)) { add(u16()) } }

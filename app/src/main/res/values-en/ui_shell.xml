@@ -26,8 +26,8 @@
     <string name="disconnect_tether_message">Stop shooting first and check saved originals. Camera buffer contents may be lost on disconnect. Wait until the app reports the session closed before turning off the camera and unplugging. Unplugging directly can prevent the camera from powering off.</string>
     <string name="disconnect_reader_message">The app will finish the current file and keep unfinished items in the queue. Wait until the session closes before turning off the camera and unplugging.</string>
     <string name="risk_title">Tethered capture may not save to card</string>
-    <string name="risk_body">Use USB TETHER SHOOTING AUTO and check the card. Disconnecting or powering off can lose shots. After buffer release the phone may hold the only copy.</string>
-    <string name="risk_default_readonly">Live monitor pauses for originals. For continuous shooting and live view after a shot on X-T5, select both options below.</string>
+    <string name="risk_body">Check the card. Disconnecting or powering off can lose shots. After buffer release the phone may hold the only copy.</string>
+    <string name="risk_default_readonly">Live monitor pauses for originals.</string>
     <string name="risk_viewfinder_off">Shoot &amp; transfer: no live view. All supported new originals transfer automatically and appear full screen after verification.</string>
     <string name="risk_release_stills">Auto-release verified captures this session (X-T5)</string>
     <string name="risk_release_note">Auto-transfer all supported new shots. Delete each camera RAM copy only after saving and matching phone and camera rereads. Leave existing photos and SD cards alone. Without release, the buffer can fill and live view may stall.</string>
@@ -36,11 +36,11 @@
     <string name="risk_options_collapse">Hide X-T5 options</string>
     <string name="risk_options_expand">X-T5 live view and card options</string>
     <string name="risk_request_live">Request live view</string>
-    <string name="risk_write_warning">The next two options change camera connection settings. They may persist after power-off. Always verify the card.</string>
+    <string name="risk_write_warning">Camera connection settings may persist after power-off. Always verify the card.</string>
     <string name="risk_request_raw_jpeg">Ask camera to record RAW + JPEG</string>
     <string name="risk_request_camera_priority">Request camera priority for the physical shutter</string>
-    <string name="risk_confirm">AUTO is set; I accept the settings changes</string>
+    <string name="risk_confirm">I accept the settings changes</string>
     <string name="risk_apply_connect">Apply requests and connect</string>
-    <string name="risk_start_monitor">AUTO set · Start monitor</string>
-    <string name="risk_collect_only">AUTO set · Photos only</string>
+    <string name="risk_start_monitor">Start monitor</string>
+    <string name="risk_collect_only">Photos only</string>
 </resources>

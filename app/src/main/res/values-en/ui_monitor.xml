@@ -40,7 +40,7 @@
     <string name="status_waiting_shutter">Waiting for camera shutter</string>
     <string name="status_idle_detail">Connect the X-T5 with a USB-C data cable and turn it on</string>
     <string name="status_permission_detail">Allow Fujilink to access the camera in the system prompt</string>
-    <string name="status_confirm_detail">Check that the camera is set to USB TETHER SHOOTING AUTO</string>
+    <string name="status_confirm_detail">@string/connection_tether_instruction</string>
     <string name="status_opening_detail">Opening a USB session</string>
     <string name="status_closing_processing">%1$s · Finishing the current file; do not unplug</string>
     <string name="status_reconnect_detail">USB communication interrupted. Check the cable and camera power.</string>

@@ -121,7 +121,7 @@ class BulkReadAheadTest {
             val reference = MessageDigest.getInstance("SHA-256").digest(wire.payload).asHex()
             assertEquals(reference, original.complete().sha256)
             assertEquals(reference, second.complete().sha256)
-            assertEquals(4, wire.highWater)
+            assertEquals(8, wire.highWater)
             assertTrue(wire.queued.isEmpty())
             assertTrue(pipe.close())
             assertEquals(listOf(Op.OPEN, Op.OBJECT, Op.OBJECT, Op.CLOSE), wire.operations)
@@ -206,7 +206,7 @@ class BulkReadAheadTest {
         for (failure in 0..3) {
             val wire = Endpoint().apply {
                 when (failure) {
-                    0 -> failAt = 7
+                    0 -> failAt = BulkReadAhead.DEPTH + 3
                     1 -> reorder = true
                     2 -> empty = true
                     3 -> loseResponse = true
@@ -239,6 +239,25 @@ class BulkReadAheadTest {
         assertEquals(wire.payload.size, wire.offset)
         assertTrue(wire.queued.isEmpty())
         assertTrue(pipe.close())
+    }
+
+    @Test fun bothLargeReadsCanUseAllEightSlotsAndRemainIndependent() = runBlocking {
+        val wire = Endpoint(14_512_119)
+        val pipe = PtpPipe(wire) {}
+        val window = TransferWindow()
+        val size = wire.payload.size.toLong()
+        pipe.open()
+        repeat(2) { pass ->
+            wire.short = pass == 1
+            wire.highWater = 0
+            val original = VerifiedStream(size)
+            window.copy(size, original::accept) { pipe.objectStream(1, size, true, it) }
+            assertEquals(128 * 1024, wire.highWater * BULK_BYTES)
+            assertTrue(wire.queued.isEmpty())
+            assertEquals(MessageDigest.getInstance("SHA-256").digest(wire.payload).asHex(), original.complete().sha256)
+        }
+        assertTrue(pipe.close())
+        assertEquals(listOf(Op.OPEN, Op.OBJECT, Op.OBJECT, Op.CLOSE), wire.operations)
     }
 
     @Test fun noSpeculationForSmallOrMismatchedObjectsOrLiveHandle() {

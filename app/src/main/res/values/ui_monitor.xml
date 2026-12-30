@@ -40,7 +40,7 @@
     <string name="status_waiting_shutter">等待机身快门</string>
     <string name="status_idle_detail">请用 USB-C 数据线连接 X-T5 并开机</string>
     <string name="status_permission_detail">请在系统提示中允许 Fujilink 访问相机</string>
-    <string name="status_confirm_detail">请检查机身是否已选择 USB TETHER 自动拍摄</string>
+    <string name="status_confirm_detail">请核对保存位置和写卡风险</string>
     <string name="status_opening_detail">正在建立 USB 会话</string>
     <string name="status_closing_processing">%1$s · 正在处理当前文件，请勿拔线</string>
     <string name="status_reconnect_detail">USB 通信中断，请检查数据线与相机电源</string>

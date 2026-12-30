@@ -82,7 +82,12 @@ internal class TransferEngine(
     private var photosChanged = true
     private val tether = session.mode == Mode.TETHER
     private val viewfinder = if (tether && session.monitorRequested) port.viewfinder else null
-    private val monitor = LiveMonitor(viewfinder, { if (!session.closed) hub.live.value = it }, trace)
+    private val monitor = LiveMonitor(viewfinder, { feed ->
+        if (!session.closed) {
+            feed.issue?.let { hub.diagnostic.firstProblem(Diagnostics.Area.LIVE, it) }
+            hub.live.value = feed
+        }
+    }, trace)
     // Choosing a phone destination must work even with an old manual-only live-view filter.
     private val verifiedTransfer = tether && (session.releaseRequested || session.recording != RecordingTarget.UNCHANGED) &&
         (session.verifiedCamera == null || session.verifiedCamera == port.info.identity)
@@ -511,7 +516,7 @@ internal class TransferEngine(
             validateMode(info, session.mode)
             // Preserve any outstanding originals even if recording settings drift mid-session.
             if (tether && !session.recording.accepts(info.mediaRecord) && !releaseBlocked)
-                blockRelease(tr(R.string.usb_requested_setting_not_kept))
+                blockRelease(session.recording.mismatch(info.mediaRecord))
             if (release != null && !releaseBlocked && (previous != info.stores.map { it.id }.toSet() ||
                     info.readableStores().singleOrNull()?.confirmedStillRam != true || info.usbMode != 5))
                 blockRelease(tr(R.string.still_identity_unknown))
@@ -748,9 +753,11 @@ internal class TransferEngine(
     }
 
     private fun blockRelease(reason: String) {
+        if (releaseBlocked) return
         releaseBlocked = true
         releaseIssue = reason
         trace(reason)
+        hub.diagnostic.firstProblem(Diagnostics.Area.STILL, reason)
         updateCamera(port.info)
         updateIssue()
     }

@@ -35,10 +35,14 @@ internal class LiveMonitor(
     private var deadline = 0L
     private var next = 0L
     private var previous: ByteArray? = null
+    private var interruptedFrame: ByteArray? = null
 
     private fun stop(capture: RemotePhoto? = null) {
-        previous = null
         if (!running) return
+        // A failed stop can leave the last read-only JPEG on the same handle
+        // through another successful OpenCapture. Do not call it a new frame.
+        if (previous != null && source?.previewCleanupActive != true) interruptedFrame = previous
+        previous = null
         running = false
         try {
             if (capture == null) source?.stop() else source?.stopForCapture(capture)
@@ -117,18 +121,23 @@ internal class LiveMonitor(
         next = now + 65
         try {
             val frame = source.read()
-            val fresh = frame != null && (source.newObjectPerRead || !frame.contentEquals(previous))
+            val fresh = frame != null && (source.newObjectPerRead ||
+                (!frame.contentEquals(previous) && !frame.contentEquals(interruptedFrame)))
             if (fresh) {
                 resuming = false
+                interruptedFrame = null
                 previous = frame
                 deadline = now + 2500
                 publish(LiveFeed(frame, now))
             } else if (now >= deadline) {
+                val stuck = frame != null && !source.previewCleanupActive &&
+                    (frame.contentEquals(previous) || frame.contentEquals(interruptedFrame))
                 problem(tr(when {
+                    stuck -> R.string.live_stale_readonly
                     previous == null -> R.string.live_no_frame
                     source.previewCleanupActive -> R.string.live_stale_cleared
                     else -> R.string.live_stale_readonly
-                }), temporary = true)
+                }), temporary = !stuck)
             }
         } catch (e: TransportLost) {
             throw e

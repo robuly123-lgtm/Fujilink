@@ -44,7 +44,6 @@ import studio.fujilink.R
 import studio.fujilink.core.*
 import studio.fujilink.data.Photo
 import studio.fujilink.data.localizedSourceCheck
-import studio.fujilink.preview.Frame
 import studio.fujilink.preview.PhotoDecoder
 import studio.fujilink.usb.LiveFeed
 
@@ -57,6 +56,18 @@ internal fun decodeViewfinder(bytes: ByteArray): Bitmap? {
 }
 
 private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
+
+private data class Review(val photo: Photo, val image: Preview)
+
+// Keep the last rendered capture, its filename and its EXIF together while the
+// next one decodes. A new session never inherits a previous capture or zoom.
+@Composable private fun review(photo: Photo, session: Long?): Review = key(session) {
+    val resolver = LocalContext.current.contentResolver
+    val shown by produceState(Review(photo, Preview(null, true)), photo.sha256, photo.uri) {
+        value = Review(photo, Preview(PhotoDecoder.frame(resolver, photo), false))
+    }
+    shown
+}
 
 // StateFlow keeps just the latest USB frame while one decode is in progress. A slow
 // phone can finish that decode without queueing every subsequent frame.
@@ -100,8 +111,9 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
             val progress by vm.progress.collectAsStateWithLifecycle()
             val paused by vm.paused.collectAsStateWithLifecycle()
             // Replace the canvas, gesture handlers and metadata as a single unit.
-            key(photo.sha256) {
-                InstantPhoto(vm, photo, link, progress, paused, disconnect, preview, tasks, menu)
+            val shown = review(photo, link.monitorSession)
+            key(shown.photo.sha256) {
+                InstantPhoto(vm, shown.photo, shown.image, link, progress, paused, disconnect, preview, tasks, menu)
             }
             return
         }
@@ -140,12 +152,13 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     val picture = if (viewfinder && input != null) livePicture(vm, input) else null
     val live = picture?.bitmap
     val showLive = live != null
-    val photo = shot?.photo?.takeUnless { viewfinder }
-    val thumbnail = shot?.photo?.takeIf { viewfinder && progress == null }
-    val resolver = LocalContext.current.contentResolver
-    val frame by key(photo?.sha256) {
-        produceState<Frame?>(null) { if (photo != null) value = PhotoDecoder.frame(resolver, photo) }
-    }
+    // Keep one local review ready across live/transfer transitions. A new
+    // decoded live frame always wins, even while the review is loading.
+    val saved = shot?.photo?.let { review(it, link.monitorSession) }
+    val shown = saved?.takeUnless { showLive || (viewfinder && progress != null && it.photo.sourceIncomplete()) }
+    val photo = shown?.photo
+    val frame = shown?.image?.frame
+    val thumbnail = shot?.photo?.takeIf { showLive }
     val issue = when {
         input == null -> null
         input.issue != null -> input.issue
@@ -198,6 +211,18 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
                     .semantics { if (frame != null) contentDescription = reviewDescription },
                     contentAlignment = Alignment.Center) {
                     frame?.let { FrameImage(it) } ?: Text(stringResource(R.string.live_original_saved_tap), color = Muted)
+                    if (viewfinder) {
+                        Text(reviewDescription, Modifier.align(Alignment.TopStart).padding(8.dp)
+                            .background(Color.Black.copy(.78f), ButtonShape).padding(horizontal = 10.dp, vertical = 5.dp),
+                            color = White, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (issue != null) Row(Modifier.align(Alignment.BottomCenter).padding(6.dp)
+                            .background(Color.Black.copy(.85f), ButtonShape).padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(issue, Modifier.weight(1f).padding(vertical = 6.dp), color = Amber,
+                                fontSize = 12.sp, lineHeight = 17.sp)
+                            if (retry != null) TextButton(retry) { Text(stringResource(R.string.action_retry_live)) }
+                        }
+                    }
                 }
             }
             showLive -> live?.let {
@@ -224,7 +249,7 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
         if (warning || link.transferIssue != null || paused || manual) {
             Column(Modifier.align(Alignment.BottomCenter).padding(8.dp).background(Color.Black.copy(.75f), ButtonShape)
                 .padding(horizontal = 12.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (warning && camera != null) CameraWarning(camera)
+                if (warning) CameraWarning(camera)
                 if (link.transferIssue != null) {
                     TextButton(tasks) { Text(stringResource(R.string.monitor_issue_tasks, link.transferIssue),
                         color = Amber, fontSize = 13.sp) }
@@ -267,30 +292,7 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     Column(Modifier.align(Alignment.BottomEnd).then(panel).verticalScroll(remember { ScrollState(0) })
         .padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        if (photo != null) {
-            Text(photo.original, fontSize = 13.sp, color = White, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { preview(photo.sha256) })
-            Column(Modifier.fillMaxWidth().clip(ButtonShape).background(Raised)
-                .clickable { preview(photo.sha256) }.padding(horizontal = 9.dp, vertical = 6.dp)) {
-                ExposureStrip(frame, Modifier.fillMaxWidth(), vertical = true)
-            }
-            Text(stringResource(R.string.monitor_zoom_hint), color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center)
-        }
-        if (photo?.sourceIncomplete() == true)
-            Text(localizedSourceCheck(photo.sourceCheck), fontSize = 12.sp, color = Amber, textAlign = TextAlign.Center)
         if (tether && camera != null) CameraWarning(camera)
-        if (thumbnail != null) {
-            SavedThumbnail(thumbnail, preview, Modifier)
-            if (thumbnail.sourceIncomplete()) Text(localizedSourceCheck(thumbnail.sourceCheck),
-                fontSize = 12.sp, color = Amber, textAlign = TextAlign.Center)
-        }
-        if (photo != null && issue != null) {
-            if (retry != null) TextButton(retry) {
-                Text(stringResource(R.string.monitor_issue_retry_live, issue), color = Amber, fontSize = 12.sp, textAlign = TextAlign.Center)
-            } else Text(issue, color = Amber, fontSize = 12.sp, textAlign = TextAlign.Center)
-        }
-        if (photo != null && !tether) Text(stringResource(R.string.reader_no_live_banner),
-            color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
         val p = progress
         if (link.transferIssue != null && p == null) {
             TextButton(tasks) {
@@ -313,18 +315,39 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
                     textAlign = TextAlign.Center)
             }
         }
+        if (photo != null) {
+            Text(photo.original, fontSize = 13.sp, color = White, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { preview(photo.sha256) })
+            if (photo.sourceIncomplete())
+                Text(localizedSourceCheck(photo.sourceCheck), fontSize = 12.sp, color = Amber, textAlign = TextAlign.Center)
+            Column(Modifier.fillMaxWidth().clip(ButtonShape).background(Raised)
+                .clickable { preview(photo.sha256) }.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                ExposureStrip(frame, Modifier.fillMaxWidth(), vertical = true)
+            }
+            Text(stringResource(R.string.monitor_zoom_hint), color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center)
+        }
+        if (thumbnail != null) {
+            SavedThumbnail(thumbnail, preview, Modifier)
+            if (thumbnail.sourceIncomplete()) Text(localizedSourceCheck(thumbnail.sourceCheck),
+                fontSize = 12.sp, color = Amber, textAlign = TextAlign.Center)
+        }
+        if (photo != null && issue != null && !viewfinder) {
+            if (retry != null) TextButton(retry) {
+                Text(stringResource(R.string.monitor_issue_retry_live, issue), color = Amber, fontSize = 12.sp, textAlign = TextAlign.Center)
+            } else Text(issue, color = Amber, fontSize = 12.sp, textAlign = TextAlign.Center)
+        }
+        if (photo != null && !tether) Text(stringResource(R.string.reader_no_live_banner),
+            color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
         Text(stringResource(R.string.monitor_disconnect_steps), color = Dim, fontSize = 11.sp,
             lineHeight = 16.sp, textAlign = TextAlign.Center)
     }
 }
 
 @Composable private fun InstantPhoto(
-    vm: MainViewModel, photo: Photo, link: LinkState, progress: Progress?, paused: Boolean,
+    vm: MainViewModel, photo: Photo, image: Preview, link: LinkState, progress: Progress?, paused: Boolean,
     disconnect: () -> Unit, preview: (String) -> Unit, tasks: () -> Unit, menu: @Composable () -> Unit
 ) {
-    val resolver = LocalContext.current.contentResolver
     val fill by vm.fillCaptures.collectAsStateWithLifecycle()
-    val image by produceState(Preview(null, true)) { value = Preview(PhotoDecoder.frame(resolver, photo), false) }
     val open = { preview(photo.sha256) }
     val shade = Color.Black.copy(.76f)
     val picture: @Composable (Modifier) -> Unit = { modifier ->

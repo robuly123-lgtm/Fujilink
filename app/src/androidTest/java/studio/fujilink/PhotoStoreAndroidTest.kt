@@ -523,16 +523,21 @@ class PhotoStoreAndroidTest {
     @Test fun phoneAndCardCanDrainThirtySixVerifiedImagesWithSeparateReleasePermission() =
         transferBurst(RecordingTarget.PHONE_AND_CARD)
 
-    private fun transferBurst(target: RecordingTarget) = runBlocking {
+    @Test fun liveBurstsWithFiveA002StopsDrainThreeFullBuffersAndReturnToNewFrames() =
+        transferBurst(RecordingTarget.PHONE_AND_CARD, monitor = true)
+
+    private fun transferBurst(target: RecordingTarget, monitor: Boolean = false) = runBlocking {
         val hub = LinkHub(context as Fujilink)
+        hub.monitoring.value = monitor
         val messages = mutableListOf<String>()
         val runtime = TransferRuntime(hub, dao, store, MutableStateFlow(opts), messages::add)
-        val session = SessionQueue("continuous", Mode.TETHER, releaseRequested = true, recording = target)
+        val session = SessionQueue("continuous", Mode.TETHER, monitor, releaseRequested = true, recording = target)
         val images = List(36) { jpeg(0xff124412.toInt() + it * 0x060302) }
         fun name(i: Int) = "BURST$i.JPG"
         fun text(s: String) = byteArrayOf((s.length + 1).toByte()) + (s + "\u0000").toByteArray(Charsets.UTF_16LE)
         val ram = little(ByteArray(26)).putShort(3).putShort(2).putShort(2).array() + text("Still")
-        val ops = setOf(Op.PROP, Op.PROP_DESC, Op.SET_PROP, Op.STORE_INFO, Op.HANDLES, Op.INFO, Op.OBJECT, Op.DELETE)
+        val ops = setOf(Op.PROP, Op.PROP_DESC, Op.SET_PROP, Op.STORE_INFO, Op.HANDLES, Op.INFO, Op.OBJECT, Op.DELETE) +
+            if (monitor) setOf(0x101c, 0x1018) else emptySet()
         val device = DeviceDataset(0, ops, emptySet(), setOf(Fuji.MODE, Fuji.MEDIA, Fuji.FREE), "FUJIFILM", "X-T5", "", "")
         val desired = when (target) {
             RecordingTarget.UNCHANGED -> 3
@@ -548,7 +553,16 @@ class PhotoStoreAndroidTest {
         var started = false
         var removed = 0
         var reads = 0
-        fun occupied() = if (started) minOf(12, images.size - removed) else 0
+        var exposed = 0
+        var preview = false
+        var starts = 0
+        var frames = 0
+        var stopRefusals = 0
+        var retiring = 0
+        var liveReads = 0
+        var liveClears = 0
+        fun occupied() = minOf(12, exposed - removed)
+        fun liveImage() = images[(starts + frames) % images.size]
         // Only the USB transport is substituted. Run the real PTP parser, single-object
         // release, both reads, MediaStore publication, Room queue and catalog reconciliation.
         val wire = object : Wire {
@@ -566,6 +580,22 @@ class PhotoStoreAndroidTest {
                 }
                 when (op) {
                     Op.OPEN, Op.CLOSE -> Unit
+                    0x101c -> {
+                        check(monitor && !preview && occupied() == 0 && retiring == 0)
+                        preview = true
+                        starts++
+                        frames = 0
+                    }
+                    0x1018 -> {
+                        check(monitor)
+                        preview = false
+                        if (occupied() > 0) {
+                            if (request.getInt(12) == FUJI_LIVE_HANDLE) retiring = 2
+                            stopRefusals++
+                            replies.add(container(3, 0xa002))
+                            return
+                        }
+                    }
                     Op.PROP_DESC -> {
                         check(!started && request.getInt(12) == Fuji.MEDIA)
                         answer(little(ByteArray(20)).putShort(Fuji.MEDIA.toShort()).putShort(4).put(1)
@@ -598,33 +628,58 @@ class PhotoStoreAndroidTest {
                         answer(ram)
                     }
                     Op.HANDLES -> {
-                        check(request.getInt(12) == FUJI_STILLS && request.getLong(16) == 0L)
+                        val global = request.getInt(12) == -1 && monitor
+                        check((global || request.getInt(12) == FUJI_STILLS) && request.getLong(16) == 0L)
+                        val liveListed = global && (preview || retiring > 0)
+                        if (global && retiring > 0) retiring--
                         val count = occupied()
-                        answer(little(ByteArray(4 + 4 * count)).apply {
-                            putInt(count)
+                        val size = if (liveListed) count + 1 else count
+                        answer(little(ByteArray(4 + 4 * size)).apply {
+                            putInt(size)
                             repeat(count) { putInt(it + 1) }
+                            if (liveListed) putInt(FUJI_LIVE_HANDLE)
                         }.array())
                     }
                     Op.INFO -> {
                         val handle = request.getInt(12)
-                        check(handle in 1..occupied())
-                        val i = removed + handle - 1
-                        val info = little(ByteArray(52)).apply {
-                            putInt(0, FUJI_STILLS)
-                            putShort(4, 0x3801)
-                            putInt(8, images[i].size)
-                            putShort(12, 0x3801)
-                            putShort(42, 7)
+                        if (handle == FUJI_LIVE_HANDLE) {
+                            check(monitor && preview)
+                            answer(little(ByteArray(12)).putInt(FUJI_LIVE).putShort(0x3801)
+                                .putShort(0).putInt(liveImage().size).array())
+                        } else {
+                            check(handle in 1..occupied())
+                            val i = removed + handle - 1
+                            val info = little(ByteArray(52)).apply {
+                                putInt(0, FUJI_STILLS)
+                                putShort(4, 0x3801)
+                                putInt(8, images[i].size)
+                                putShort(12, 0x3801)
+                                putShort(42, 7)
+                            }
+                            answer(info.array() + text(name(i)) + text("20251201T120000") + ByteArray(2))
                         }
-                        answer(info.array() + text(name(i)) + text("20251201T120000") + ByteArray(2))
                     }
                     Op.OBJECT -> {
-                        check(request.getInt(12) == 1 && occupied() > 0)
-                        reads++
-                        answer(images[removed])
+                        if (request.getInt(12) == FUJI_LIVE_HANDLE) {
+                            check(monitor && preview && liveReads == liveClears)
+                            liveReads++
+                            answer(liveImage())
+                        } else {
+                            check(!preview && request.getInt(12) == 1 && occupied() > 0)
+                            reads++
+                            answer(images[removed])
+                        }
                     }
                     Op.DELETE -> {
                         check(media == desired)
+                        if (request.getInt(12) == FUJI_LIVE_HANDLE) {
+                            check(monitor && preview && liveReads == liveClears + 1 && request.getInt(16) == 0)
+                            frames++
+                            liveClears++
+                            replies.add(container(3, 0x2001))
+                            return
+                        }
+                        check(!preview && retiring == 0)
                         check(data.size == 20 && request.getInt(12) == 1 && request.getInt(16) == 0)
                         check(occupied() > 0 && reads == 2 * (removed + 1))
                         val phone = checkNotNull(hub.received.value).photo
@@ -646,7 +701,7 @@ class PhotoStoreAndroidTest {
                 return next.size
             }
         }
-        val consent = Consent(target, releaseStills = true)
+        val consent = Consent(target, monitor = monitor, previewCleanup = monitor, releaseStills = true)
         val pipe = PtpPipe(wire, consent, trace = messages::add)
         pipe.open()
         if (consent.requestsSettings) {
@@ -654,7 +709,9 @@ class PhotoStoreAndroidTest {
             consent.verifySettings(ramCamera().copy(mediaRecord = media), reopened = false)
         }
         val port = object : Fixture(remote("UNUSED.JPG", 1), { _, _ -> error("unexpected stream") }) {
-            override var info = ramCamera().copy(operations = ops, mediaRecord = media)
+            override var info = ramCamera().copy(operations = ops, mediaRecord = media,
+                stores = ramCamera().stores + if (monitor) listOf(Store(FUJI_LIVE, "Live", null, null, live = true)) else emptyList())
+            override val viewfinder = pipe.xt5Viewfinder(XT5_TETHER_PID, device, info) { info }
             override val stillRelease = checkNotNull(pipe.xt5StillRelease(XT5_TETHER_PID, device, info) { info })
             override fun handles(): IntArray {
                 val list = PtpData(pipe.data(Op.HANDLES, FUJI_STILLS, 0, 0)).stillHandles()
@@ -664,7 +721,13 @@ class PhotoStoreAndroidTest {
             override fun inspect(handle: Int) = PtpData(pipe.data(Op.INFO, handle)).photo("test", handle)
             override suspend fun stream(photo: RemotePhoto, sink: Sink) = pipe.objectStream(photo.handle, photo.bytes, sink)
             override suspend fun event(waitMs: Long): CameraEvent? {
-                if (started) return events.removeFirstOrNull()
+                if (monitor) {
+                    if (!preview || frames < 2 || occupied() != 0 || removed == images.size) return null
+                    exposed = removed + 12
+                } else {
+                    if (started) return events.removeFirstOrNull()
+                    exposed = images.size
+                }
                 started = true
                 return CameraEvent(0x4002, 1)
             }
@@ -675,6 +738,12 @@ class PhotoStoreAndroidTest {
                 it.transferIssue != null || (it.camera?.releasedFiles == images.size && it.total == 0)
             } }
             assertNull(end.transferIssue)
+            if (monitor) {
+                withTimeout(5000) { hub.live.first { it.jpeg != null } }
+                assertEquals(4, starts)
+                assertEquals(15, stopRefusals)
+                assertTrue(liveClears >= 10)
+            }
             assertEquals(desired, end.camera?.mediaRecord)
             assertEquals(if (consent.requestsSettings) 1 else 0, settingWrites)
             assertEquals(if (consent.requestsSettings) 2 + images.size else 0, mediaReads)
@@ -1013,7 +1082,32 @@ class PhotoStoreAndroidTest {
         } finally { worker.cancelAndJoin(); session.close() }
     }
 
-    @Test fun changedCardSettingWarnsAndKeepsNewOriginalWithoutReleasingRam() = runBlocking {
+    @Test fun firstCameraProblemsSurviveLargeBurstsWithoutExpandingTheVisibleLog() {
+        val diag = Diagnostics()
+        diag.beginConnection()
+        diag.note("Live · ObjectFormat=0x3801 ProtectionStatus=0x0000")
+        diag.note("0x1018 → 0xA002")
+        diag.firstProblem(Diagnostics.Area.LIVE, "Live halted")
+        diag.firstProblem(Diagnostics.Area.LIVE, "Later fault")
+        diag.firstProblem(Diagnostics.Area.STILL, "Release halted")
+        diag.beginConnection()
+        repeat(1650) { diag.note("PTP $it") }
+        assertEquals(480, diag.log.value.size)
+        assertTrue(diag.log.value.first().endsWith("PTP 1649"))
+        val log = diag.export(LinkState())
+        assertTrue(log.contains("0x1018 → 0xA002"))
+        assertTrue(log.contains("Live halted"))
+        assertTrue(log.contains("Release halted"))
+        assertFalse(log.contains("Later fault"))
+        assertFalse(log.contains("PTP 49\n"))
+        assertTrue(log.contains("PTP 50\n"))
+    }
+
+    @Test fun changedCardSettingWarnsAndKeepsNewOriginalWithoutReleasingRam() = checkRecordingChange(4)
+
+    @Test fun unreadableCardSettingRetainsOriginalAndDoesNotClaimCameraChangedIt() = checkRecordingChange(null)
+
+    private fun checkRecordingChange(actual: Int?) = runBlocking {
         val hub = LinkHub(context as Fujilink)
         val runtime = TransferRuntime(hub, dao, store, MutableStateFlow(opts), {})
         val session = SessionQueue("card", Mode.TETHER, releaseRequested = true, recording = RecordingTarget.PHONE_AND_CARD)
@@ -1023,10 +1117,10 @@ class PhotoStoreAndroidTest {
             override var info = ramCamera().copy(mediaRecord = 1)
             override val stillRelease = StillRelease { _, _ -> throw AssertionError("Recording target changed") }
             override fun refresh(): CameraInfo {
-                info = info.copy(mediaRecord = 4)
+                info = info.copy(mediaRecord = actual)
                 return info
             }
-            override fun handles() = if (info.mediaRecord == 4) intArrayOf(1) else intArrayOf()
+            override fun handles() = if (info.mediaRecord == actual) intArrayOf(1) else intArrayOf()
             var reported = false
             override suspend fun event(waitMs: Long): CameraEvent? {
                 if (reported) return null
@@ -1037,9 +1131,11 @@ class PhotoStoreAndroidTest {
         val worker = launch(Dispatchers.IO) { TransferEngine(runtime, session, port, {}, {}).run() }
         try {
             withTimeout(7000) { hub.received.first { it != null } }
-            assertEquals(4, hub.state.value.camera?.mediaRecord)
+            assertEquals(actual, hub.state.value.camera?.mediaRecord)
             assertEquals(false, hub.state.value.camera?.releaseStills)
-            assertEquals(context.getString(R.string.usb_requested_setting_not_kept), hub.state.value.transferIssue)
+            val expected = if (actual == null) context.getString(R.string.usb_cannot_confirm_property, Fuji.MEDIA.hex())
+                else context.getString(R.string.usb_requested_setting_not_kept)
+            assertEquals(expected, hub.state.value.transferIssue)
             assertEquals(SOURCE_VERIFIED, dao.photos().first().single().sourceCheck)
             assertEquals(2, port.reads)
         } finally { worker.cancelAndJoin(); session.close() }

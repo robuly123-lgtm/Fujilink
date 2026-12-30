@@ -466,7 +466,8 @@ class ProtocolTest {
                 w.dataset(Op.STORE_INFO, 2, storeInfo())
                 if (actual == null) w.dataset(Op.PROP, 3, byteArrayOf()) else w.prop(3, actual)
                 val failure = assertThrows(LinkError::class.java) { release.release(still) { true } }
-                assertEquals(tr(R.string.usb_requested_setting_not_kept), failure.detail)
+                assertEquals(if (actual == null) tr(R.string.usb_cannot_confirm_property, Fuji.MEDIA.hex())
+                    else tr(R.string.usb_requested_setting_not_kept), failure.detail)
                 assertTrue(w.writes().isEmpty())
                 assertTrue(w.deletes().isEmpty())
             }
@@ -657,12 +658,13 @@ class ProtocolTest {
         wire.received.addAll(listOf(ok(0), ok(1)))
         wire.frame(2)
         wire.received.add(ok(4))
-        wire.received.add(header(3, 0xa002, 5))
-        wire.handles(6, still.handle)
-        wire.preflight(tx = 7)
-        wire.received.addAll(listOf(ok(11), header(3, 0xa002, 12), ok(13)))
-        wire.frame(14)
-        wire.received.addAll(listOf(ok(16), ok(17), ok(18)))
+        wire.handles(5, still.handle)
+        wire.received.add(header(3, 0xa002, 6))
+        wire.handles(7, still.handle)
+        wire.preflight(tx = 8)
+        wire.received.addAll(listOf(ok(12), header(3, 0xa002, 13), ok(14)))
+        wire.frame(15)
+        wire.received.addAll(listOf(ok(17), ok(18), ok(19)))
         val grant = Consent(monitor = true, previewCleanup = true, releaseStills = true)
         val pipe = PtpPipe(wire, grant, pause = {}) {}
         pipe.open()
@@ -675,10 +677,10 @@ class ProtocolTest {
         assertFalse(release.release(still) { true })
         monitor.suspendPreview(still)
         assertNull(frames.last().jpeg)
-        assertEquals("10000000010018100500000001000080", wire.sent[5].asHex())
-        assertEquals("180000000100071006000000ffffffff0000000000000000", wire.sent[6].asHex())
+        assertEquals("10000000010018100600000001000080", wire.sent[6].asHex())
+        assertEquals("180000000100071007000000ffffffff0000000000000000", wire.sent[7].asHex())
         assertTrue(release.release(still) { true })
-        assertEquals(FUJI_STILLS, little(wire.sent[9]).getInt(12))
+        assertEquals(FUJI_STILLS, little(wire.sent[10]).getInt(12))
         monitor.afterCapture()
         assertTrue(monitor.tick(1000, true, 0))
         assertNull(frames.last().jpeg)
@@ -738,7 +740,7 @@ class ProtocolTest {
                 wire.received.add(header(3, 0x200f, 4))
             } else {
                 for (tx in 4..8) wire.received.add(header(3, 0xa001, tx))
-                if (case == 1) wire.handles(9, still.handle, FUJI_LIVE_HANDLE) else {
+                if (case == 1) for (tx in 9..11) wire.handles(tx, still.handle, FUJI_LIVE_HANDLE) else {
                     wire.handles(9, still.handle)
                     wire.preflight(tx = 10)
                     wire.received.add(ok(14))
@@ -751,10 +753,90 @@ class ProtocolTest {
             source.read()
             if (case == 0) assertThrows(PtpRefused::class.java) { source.stopForCapture(still) }
             else source.stopForCapture(still)
-            assertEquals(case == 2, release.release(still) { true })
+            if (case == 1) {
+                val error = assertThrows(LinkError::class.java) { release.release(still) { true } }
+                assertEquals(tr(R.string.live_stop_unconfirmed), error.detail)
+            } else assertEquals(case == 2, release.release(still) { true })
             assertEquals(if (case == 2) 1 else 0, wire.deletes().size)
             assertTrue(wire.received.isEmpty())
             if (case == 0) assertEquals(5, wire.sent.size)
+        }
+    }
+
+    @Test fun shutterDrainsOneListedLiveJpegOnlyUnderBothGrantsBeforeStopping() {
+        for (case in listOf("jpeg", "protected", "wrong store", "invalid", "refused", "no still")) {
+            val w = Packets()
+            w.received.addAll(listOf(ok(0), ok(1)))
+            w.frame(2)
+            w.received.add(ok(4))
+            var next = 5
+            if (case != "no still") {
+                w.handles(next++, FUJI_LIVE_HANDLE, still.handle)
+                if (case == "wrong store") {
+                    w.received.addAll(listOf(previewInfo(jpeg.size, storage = FUJI_STILLS, tx = next), ok(next)))
+                    next++
+                } else {
+                    val info = previewInfo(jpeg.size, protection = if (case == "protected") 1 else 0, tx = next)
+                    w.frame(next, info, if (case == "invalid") ByteArray(jpeg.size) else jpeg)
+                    next += 2
+                    if (case == "jpeg" || case == "refused") {
+                        w.received.add(if (case == "jpeg") ok(next) else header(3, 0x200f, next))
+                        next++
+                    }
+                }
+            }
+            w.received.addAll(listOf(ok(next), ok(next + 1)))
+            val pipe = PtpPipe(w, Consent(monitor = true, previewCleanup = true, releaseStills = case != "no still")) {}
+            pipe.open()
+            val live = pipe.xt5Viewfinder(XT5_TETHER_PID, stillDevice, stillCamera)!!
+            assertNotNull(live.read())
+            live.stopForCapture(still)
+            assertTrue(pipe.close())
+            assertTrue(w.received.isEmpty())
+            assertEquals(case, if (case in listOf("jpeg", "refused")) 2 else 1, w.deletes().size)
+            assertTrue(w.deletes().all { little(it).getInt(12) == FUJI_LIVE_HANDLE })
+            assertEquals(1, w.sent.count { little(it).getShort(6).toInt() == 0x101c })
+        }
+    }
+
+    @Test fun fiveA002StopsWaitForAConfirmedAbsenceAndStillRequireExactHead() {
+        for (case in listOf("gone", "wrong head", "missing", "invalid", "busy")) {
+            val w = Packets()
+            w.received.addAll(listOf(ok(0), ok(1)))
+            w.frame(2)
+            w.received.add(header(3, 0xa002, 4))
+            w.handles(5, still.handle, FUJI_LIVE_HANDLE)
+            for (tx in 6..9) w.received.add(header(3, 0xa002, tx))
+            w.handles(10, still.handle, FUJI_LIVE_HANDLE)
+            when (case) {
+                "missing" -> w.handles(11, 8)
+                "invalid" -> w.handles(11, still.handle, -1)
+                "busy" -> for (tx in 11..12) w.received.add(header(3, 0x2019, tx))
+                else -> {
+                    w.handles(11, still.handle)
+                    if (case == "gone") {
+                        w.preflight(tx = 12)
+                        w.received.add(ok(16))
+                    } else {
+                        w.prop(12, 5)
+                        w.dataset(Op.STORE_INFO, 13, storeInfo())
+                        w.handles(14, 6, still.handle)
+                    }
+                }
+            }
+            val pipe = PtpPipe(w, Consent(monitor = true, releaseStills = true), pause = {}) {}
+            pipe.open()
+            val live = pipe.xt5Viewfinder(XT5_TETHER_PID, stillDevice, stillCamera)!!
+            val release = pipe.xt5StillRelease(XT5_TETHER_PID, stillDevice, stillCamera)!!
+            live.read()
+            live.stopForCapture(still)
+            if (case == "wrong head" || case == "busy") {
+                val error = assertThrows(LinkError::class.java) { release.release(still) { true } }
+                assertEquals(tr(if (case == "busy") R.string.live_stop_unconfirmed else R.string.still_not_first), error.detail)
+            }
+            else assertEquals(case, case == "gone", release.release(still) { true })
+            assertEquals(if (case == "gone") listOf(still.handle) else emptyList(), w.deletes().map { little(it).getInt(12) })
+            assertTrue(w.received.isEmpty())
         }
     }
 
@@ -1027,6 +1109,29 @@ class ProtocolTest {
         assertTrue(states.count { it.jpeg != null } > 20)
     }
 
+    @Test fun readOnlyFrameSurvivingShutterAndManualRestartMustChangeBeforePublication() {
+        val states = mutableListOf<LiveFeed>()
+        val frame = ByteArray(154_390)
+        val monitor = LiveMonitor(object : LiveSource {
+            override fun read() = frame.copyOf()
+            override fun stop() {}
+        }, states::add) {}
+        assertTrue(monitor.tick(0, true, 0))
+        monitor.suspendPreview(still)
+        monitor.afterCapture()
+        assertTrue(monitor.tick(1000, true, 0))
+        assertNull(states.last().jpeg)
+        assertFalse(monitor.tick(7000, true, 0))
+        assertEquals(tr(R.string.live_stale_readonly), states.last().issue)
+        monitor.afterCapture()
+        assertFalse(monitor.tick(7100, true, 0))
+        assertTrue(monitor.tick(7200, true, 1))
+        assertEquals(1, states.count { it.jpeg != null })
+        frame[12] = 1
+        assertTrue(monitor.tick(7300, true, 1))
+        assertArrayEquals(frame, states.last().jpeg)
+    }
+
     @Test fun stalePreviewClearsAndRequiresUserRetryWhileNewFramesExtendDeadline() {
         var stops = 0
         var reads = 0
@@ -1050,7 +1155,12 @@ class ProtocolTest {
         assertTrue(states.last().issue!!.contains("未刷新"))
         assertTrue(states.last().issue!!.contains("清理"))
         assertFalse(monitor.tick(6000, true, 0))
+        monitor.afterCapture()
+        assertFalse(monitor.tick(6100, true, 0))
         assertTrue(monitor.tick(6200, true, 1))
+        assertNull(states.last().jpeg)
+        frame++
+        assertTrue(monitor.tick(6270, true, 1))
         assertNotNull(states.last().jpeg)
         assertFalse(monitor.tick(6300, false, 1))
         assertEquals(LiveFeed(), states.last())
@@ -1150,7 +1260,7 @@ class ProtocolTest {
         assertTrue(monitor.tick(2900, true, 2))
         assertEquals(3, stops)
         assertEquals(3, reads)
-        assertNotNull(states.last().jpeg)
+        assertNull(states.last().jpeg)
         assertNull(states.last().issue)
     }
 

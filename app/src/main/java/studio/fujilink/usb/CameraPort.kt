@@ -38,6 +38,10 @@ internal enum class RecordingTarget(val mediaRecord: Int?) {
     UNCHANGED(null), PHONE_AND_CARD(1), PHONE_ONLY(4);
 
     fun accepts(actual: Int?) = mediaRecord == null || mediaRecord == actual
+
+    fun mismatch(actual: Int?): String = if (actual == null)
+        tr(R.string.usb_cannot_confirm_property, Fuji.MEDIA.hex())
+    else tr(R.string.usb_requested_setting_not_kept)
 }
 
 /** Only the first PTP session can use these choices, even if the same cable stays connected. */
@@ -57,8 +61,12 @@ internal class Consent(
     }
     fun verifySettings(info: CameraInfo, reopened: Boolean) {
         if (!recording.accepts(info.mediaRecord) || (cameraPriority && info.priority != 1))
-            throw ModeError(tr(if (reopened) R.string.usb_reopen_settings_unconfirmed
-                else R.string.usb_requested_setting_not_kept))
+            throw ModeError(when {
+                reopened -> tr(R.string.usb_reopen_settings_unconfirmed)
+                !recording.accepts(info.mediaRecord) -> recording.mismatch(info.mediaRecord)
+                info.priority == null -> tr(R.string.usb_cannot_confirm_property, Fuji.PRIORITY.hex())
+                else -> tr(R.string.usb_requested_setting_not_kept)
+            })
     }
 }
 

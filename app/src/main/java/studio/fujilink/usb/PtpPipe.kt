@@ -162,7 +162,20 @@ internal class PtpPipe(
             if (!ready() || photo.camera != info.identity || photo.storage != FUJI_STILLS || photo.handle <= 0 ||
                 !photo.isReady() || !photo.knownStillFormat()) return@StillRelease false
             if (checkPreviewBeforeRelease) {
-                if (!captureWithoutPreview(photo.handle)) return@StillRelease false
+                // Give the camera a bounded chance to retire a frame that was in flight
+                // at shutter time. Only retry the read; never retry either kind of delete.
+                for (attempt in 0..2) {
+                    if (!ready()) return@StillRelease false
+                    val state = previewAtCapture(photo.handle)
+                    if (state == PreviewState.ABSENT) break
+                    if (state == PreviewState.UNKNOWN || attempt == 2) {
+                        trace("Still RAM · 0x1007 Live=$state")
+                        if (state == PreviewState.PRESENT || state == PreviewState.BUSY)
+                            throw LinkError(tr(R.string.live_stop_unconfirmed))
+                        return@StillRelease false
+                    }
+                    pause(60L * (attempt + 1))
+                }
                 checkPreviewBeforeRelease = false
             }
 
@@ -178,7 +191,7 @@ internal class PtpPipe(
                         val actual = readPreference(Fuji.MEDIA)
                         if (actual != expected) {
                             trace("0x1015 · ${tr(R.string.diag_media_record, actual?.toString() ?: "?")}")
-                            throw LinkError(tr(R.string.usb_requested_setting_not_kept))
+                            throw LinkError(grant.recording.mismatch(actual))
                         }
                     }
                     val listed = PtpData(data(Op.HANDLES, FUJI_STILLS, 0, 0)).stillHandles()
@@ -233,9 +246,11 @@ internal class PtpPipe(
         return object : LiveSource {
             private var previousReleased = false
             private var announcedFirstFrame = false
+            private var announcedRefresh = false
+            private var cleanableFrame = true
             override var newObjectPerRead = false
                 private set
-            override val previewCleanupActive get() = cleanup && allowPreviewCleanup
+            override val previewCleanupActive get() = cleanup && allowPreviewCleanup && cleanableFrame
             override fun read(): ByteArray? {
                 val camera = current()
                 if (stopUnconfirmed || camera.identity != info.identity || !camera.isFuji || camera.usbMode != 5 ||
@@ -244,6 +259,7 @@ internal class PtpPipe(
                 if (previewTransaction == null) {
                     previousReleased = false
                     announcedFirstFrame = false
+                    announcedRefresh = false
                     val id = command(START_PREVIEW, intArrayOf(0, 0))
                     // A refusal leaves no preview to stop. Let LiveMonitor retry A001/A002/2019
                     // briefly; the camera can be in image review or still writing a shot.
@@ -271,11 +287,16 @@ internal class PtpPipe(
                     if (!validPreview(jpeg))
                         throw LinkError(tr(R.string.live_frame_jpeg_invalid))
                     newObjectPerRead = previousReleased
-                    previousReleased = cleanup && allowPreviewCleanup && protection == 0 &&
-                        (format == 0x3801 || format == 0x3808) && cleanupPreview()
+                    cleanableFrame = protection == 0 && (format == 0x3801 || format == 0x3808)
+                    previousReleased = previewCleanupActive && cleanupPreview()
                     if (!announcedFirstFrame) {
                         announcedFirstFrame = true
+                        trace("Live · ObjectFormat=${format.hex()} ProtectionStatus=${protection.hex()} " +
+                            "0x100B=${if (previousReleased) "OK" else "—"}")
                         trace(tr(R.string.ptp_trace_live_first_frame, size))
+                    } else if (newObjectPerRead && !announcedRefresh) {
+                        announcedRefresh = true
+                        trace("Live · 0x100B → 0x1009 OK")
                     }
                     jpeg
                 } catch (e: PtpRefused) {
@@ -293,6 +314,21 @@ internal class PtpPipe(
                     photo.handle > 0 && photo.isReady() && Op.HANDLES in data.operations &&
                     camera.stores.any { it.live && it.id == FUJI_LIVE } &&
                     camera.stores.any { it.volatile && it.id == FUJI_STILLS }
+                // A new Live JPEG may have arrived between the last read and ObjectAdded.
+                // Consume at most that one already-listed frame *within* the running
+                // OpenCapture, under its own grant and all normal frame checks. Never
+                // reopen a capture here, or clean anything after an uncertain stop.
+                if (shutter && previewTransaction != null && !stopUnconfirmed && previousReleased &&
+                    previewCleanupActive && allowStillRelease && camera.readableStores().singleOrNull()?.confirmedStillRam == true &&
+                    previewAtCapture(photo.handle) == PreviewState.PRESENT) {
+                    try {
+                        if (read() != null && previousReleased) trace("Live · 0x80000001 → 0x100B OK · 0x1018")
+                    } catch (e: TransportLost) {
+                        throw e
+                    } catch (e: LinkError) {
+                        trace(e.detail)
+                    }
+                }
                 stopPreview(if (shutter) photo.handle else null)
             }
         }
@@ -314,15 +350,24 @@ internal class PtpPipe(
         }
     }
 
-    // Read-only evidence of a shutter interrupt. Require the expected capture, a well-formed
-    // list and no Live/unknown high-bit handles. This list never authorizes a deletion.
-    private fun captureWithoutPreview(handle: Int): Boolean = try {
+    private enum class PreviewState { ABSENT, PRESENT, BUSY, UNKNOWN }
+
+    // Require the expected capture and an exact, well-formed list. Distinguish a
+    // retiring Live object from an unknown handle, missing photo or malformed reply.
+    private fun previewAtCapture(handle: Int): PreviewState = try {
         val list = data(Op.HANDLES, -1, 0, 0, limit = 16 * 1024)
-        handle in PtpData(list).stillHandles()
+        val objects = PtpData(list).captureHandles(allowLive = true)
+        when {
+            handle !in objects -> PreviewState.UNKNOWN
+            FUJI_LIVE_HANDLE in objects -> PreviewState.PRESENT
+            else -> PreviewState.ABSENT
+        }
     } catch (e: TransportLost) {
         throw e
+    } catch (e: PtpRefused) {
+        if (e.response in listOf(0x2019, 0xa001, 0xa002)) PreviewState.BUSY else PreviewState.UNKNOWN
     } catch (_: LinkError) {
-        false
+        PreviewState.UNKNOWN
     }
 
     private fun stopPreview(captureHandle: Int? = null) {
@@ -338,7 +383,7 @@ internal class PtpPipe(
                 finishPreview()
                 return
             } catch (e: PtpRefused) {
-                if (e.response == 0xa002 && captureWithoutPreview(captureHandle)) {
+                if (e.response == 0xa002 && previewAtCapture(captureHandle) == PreviewState.ABSENT) {
                     finishPreview(displaced = true)
                     return
                 }
@@ -488,6 +533,7 @@ internal class PtpPipe(
                 else tr(R.string.ptp_trace_property_requested, code.hex()))
             val actual = readPreference(code)
             if (code == Fuji.MEDIA) trace("0x1015 · ${tr(R.string.diag_media_record, actual?.toString() ?: "?")}")
+            if (actual == null) throw ModeError(tr(R.string.usb_cannot_confirm_property, code.hex()))
             if (actual != target) throw ModeError(tr(R.string.usb_property_refused, code.hex()))
             if (code == Fuji.PRIORITY) trace(tr(R.string.usb_trace_property_readback, code.hex()))
         }

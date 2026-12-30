@@ -109,7 +109,7 @@
     <string name="ptp_trace_open_occupied">OpenSession reports session in use · Trying to close the stale session</string>
     <string name="ptp_trace_old_close_unconfirmed">Stale session close not confirmed · %1$s</string>
     <string name="ptp_close_unconfirmed">Camera did not confirm closing the PTP session</string>
-    <string name="ptp_trace_prefetch">GetObject 0x1009 · source reread prefetch 4 × 16 KiB</string>
+    <string name="ptp_trace_prefetch">GetObject 0x1009 · prefetch 8 × 16 KiB</string>
     <string name="ptp_trace_live_readonly">X-T5 · Read-only live view; preview object is not cleared</string>
     <string name="live_state_changed">Camera live view state changed. Check the connection.</string>
     <string name="ptp_trace_live_requested">X-T5 · Live view requested</string>

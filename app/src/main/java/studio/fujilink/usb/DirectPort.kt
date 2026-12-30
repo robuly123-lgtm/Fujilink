@@ -17,6 +17,7 @@ internal class DirectPort private constructor(
     private var pollChanges = false
     private var refreshSlots = false
     private var readAheadAllowed = false
+    private var verifiedRoundTrip = false
     private var lastHandles: Set<Int>? = null
     override lateinit var info: CameraInfo
         private set
@@ -68,7 +69,11 @@ internal class DirectPort private constructor(
             viewfinder = pipe.xt5Viewfinder(device.productId, data, info) { info }
             stillRelease = pipe.xt5StillRelease(device.productId, data, info) { info }?.let { guarded ->
                 StillRelease { photo, active ->
-                    guarded.release(photo, active).also { refreshSlots = true }
+                    guarded.release(photo, active).also { accepted ->
+                        refreshSlots = true
+                        if (accepted && readAheadAllowed && photo.bytes >= BulkReadAhead.MIN_BYTES &&
+                            BULK_BYTES % wire.packet == 0 && wire.readAhead.enabled) verifiedRoundTrip = true
+                    }
                 }
             }
         }
@@ -78,7 +83,11 @@ internal class DirectPort private constructor(
         if (Op.PROP !in data.operations || code !in data.properties ||
             (!fuji && code != Fuji.STANDARD_BATTERY)) return null
         return try { PtpData(pipe.data(Op.PROP, code, limit = 1024)) }
-        catch (_: PtpRefused) { null }
+        catch (e: PtpRefused) {
+            if (code == Fuji.MEDIA || code == Fuji.PRIORITY || code == Fuji.MODE)
+                trace("0x1015 · ${code.hex()} → ${e.response.hex()}")
+            null
+        }
     }
     private fun scalar(code: Int) = property(code)?.scalar()
     private fun freeSlots() = scalar(Fuji.FREE)?.takeIf { it in 0..65534 }
@@ -165,18 +174,21 @@ internal class DirectPort private constructor(
     }
 
     override suspend fun stream(photo: RemotePhoto, sink: Sink) {
-        readOriginal(photo, false, sink)
+        // Keep the first transfer synchronous. Use the larger phone window on
+        // later captures only after a complete verified release on this port.
+        readOriginal(photo, verifiedRoundTrip && stillRelease != null, sink)
     }
 
     override suspend fun reread(photo: RemotePhoto, sink: Sink) {
-        readOriginal(photo, readAheadAllowed && info.usbMode == 5 && photo.storage == FUJI_STILLS, sink)
+        readOriginal(photo, true, sink)
     }
 
     private fun readOriginal(photo: RemotePhoto, prefetch: Boolean, sink: Sink) {
         if (!photo.isReady() || photo.bytes > 0xffff_fff2L ||
             isLive(fuji && info.looksTethered(), photo.storage, photo.handle))
             throw LinkError(tr(R.string.usb_object_not_original))
-        pipe.objectStream(photo.handle, photo.bytes, prefetch, sink)
+        val ahead = prefetch && readAheadAllowed && info.usbMode == 5 && photo.storage == FUJI_STILLS
+        pipe.objectStream(photo.handle, photo.bytes, ahead, sink)
     }
 
     override fun disableReadAhead() {

@@ -29,8 +29,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import studio.fujilink.MainViewModel
 import studio.fujilink.R
@@ -95,7 +93,12 @@ private enum class Tab(@StringRes val titleRes: Int) {
             if (sub.isNotEmpty()) sub = "" else tab = Tab.MONITOR
         }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            if (viewing != null) {
+            if (link.phase == Phase.CONFIRM) key(link.usbName, link.xt5Confirmation) {
+                val prompt = link
+                val paused by vm.paused.collectAsStateWithLifecycle()
+                ConnectionScreen(settings.useViewfinder, prompt.xt5Confirmation != null, paused,
+                    vm::pause, vm::disconnect) { vm.confirm(prompt, it) }
+            } else if (viewing != null) {
                 val photos by vm.photos.collectAsStateWithLifecycle()
                 val hash = viewing!!
                 // A burst can advance received before the first Room list arrives.
@@ -174,14 +177,7 @@ private enum class Tab(@StringRes val titleRes: Int) {
                 Snackbar(it, containerColor = Raised, contentColor = White, shape = ButtonShape)
             }
         }
-        if (link.phase == Phase.CONFIRM) key(link.usbName, link.xt5Confirmation) {
-            val prompt = link
-            val paused by vm.paused.collectAsStateWithLifecycle()
-            RiskDialog(settings.useViewfinder, prompt.xt5Confirmation != null, paused, vm::pause, vm::disconnect) {
-                vm.confirm(prompt, it)
-            }
-        }
-        if (disconnect) {
+        if (disconnect && link.phase != Phase.CONFIRM) {
             AlertDialog(onDismissRequest = { disconnect = false }, title = { Text(stringResource(R.string.disconnect_title)) },
                 text = { Text(stringResource(if (link.sessionMode == Mode.TETHER)
                     R.string.disconnect_tether_message else R.string.disconnect_reader_message)) },
@@ -286,85 +282,91 @@ private enum class Tab(@StringRes val titleRes: Int) {
     }
 }
 
-@Composable internal fun RiskDialog(
+@Composable internal fun ConnectionScreen(
     useViewfinder: Boolean, xt5: Boolean, paused: Boolean,
     resume: () -> Unit, cancel: () -> Unit, connect: (Consent) -> Unit,
 ) {
-    var agreed by remember { mutableStateOf(false) }
+    ImmersiveBars()
+    BackHandler(onBack = cancel)
     var recording by remember { mutableStateOf(RecordingTarget.UNCHANGED) }
     var priority by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
     var monitor by remember(useViewfinder) { mutableStateOf(useViewfinder) }
-    var previewCleanup by remember { mutableStateOf(false) }
+    var release by remember(xt5) { mutableStateOf(xt5) }
     val needsTransfer = recording != RecordingTarget.UNCHANGED
     val changesSettings = needsTransfer || priority
-    val confirmed = !changesSettings || agreed
+    val canStart = !paused || !(needsTransfer || release)
     val targets = stringArrayResource(R.array.recording_targets)
-    fun start(release: Boolean) {
-        if (!confirmed || (paused && (needsTransfer || release))) return
-        connect(Consent(recording, priority, monitor, monitor && previewCleanup, releaseStills = release))
+    fun start(continuous: Boolean) {
+        if (!canStart || (continuous && !(xt5 && monitor))) return
+        connect(Consent(recording, priority, monitor, previewCleanup = continuous, releaseStills = release))
     }
-    Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.padding(horizontal = 18.dp, vertical = 8.dp).widthIn(max = 640.dp).fillMaxWidth(),
-            color = Panel, shape = CardShape) {
-            Column(Modifier.padding(horizontal = 22.dp, vertical = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.WarningAmber, null, tint = Amber)
-                    Text(stringResource(R.string.risk_title), Modifier.padding(start = 9.dp), fontSize = 19.sp, fontWeight = FontWeight.Medium)
-                }
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
-                    Text(stringResource(R.string.risk_body),
-                        color = White, fontSize = 15.sp, lineHeight = 21.sp)
-                    if (!monitor) Text(stringResource(R.string.risk_viewfinder_off),
-                        Modifier.padding(top = 4.dp), color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+    Box(Modifier.fillMaxSize().background(Ink).windowInsetsPadding(WindowInsets.safeDrawing),
+        contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 900.dp).fillMaxSize().padding(horizontal = 20.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(if (monitor) R.string.mode_live else R.string.mode_instant),
+                    Modifier.weight(1f), color = White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(cancel) { Text(stringResource(R.string.action_cancel)) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.WarningAmber, null, Modifier.size(17.dp), tint = Amber)
+                Text(stringResource(R.string.risk_title), Modifier.padding(start = 7.dp), color = Amber,
+                    fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Text(stringResource(R.string.risk_body), Modifier.padding(top = 4.dp),
+                    color = White, fontSize = 13.sp, lineHeight = 18.sp)
+                TwoColumns({
                     if (xt5) {
-                        RecordingPicker(recording, targets) { recording = it; agreed = false }
-                        if (paused) TextButton(resume) {
-                            Text(stringResource(R.string.queue_paused) + " · " + stringResource(R.string.action_resume))
+                        RecordingPicker(recording, targets) { recording = it }
+                        TextButton({ advanced = !advanced }, contentPadding = PaddingValues(0.dp)) {
+                            Text(stringResource(if (advanced) R.string.risk_options_collapse else R.string.risk_options_expand))
+                            Icon(if (advanced) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
                         }
-                        Text(stringResource(R.string.risk_release_note), Modifier.padding(top = 5.dp),
-                            color = Amber, fontSize = 12.sp, lineHeight = 17.sp)
+                        if (advanced || priority || (useViewfinder && !monitor)) {
+                            if (useViewfinder) CheckLine(stringResource(R.string.risk_request_live), monitor) { monitor = it }
+                            CheckLine(stringResource(R.string.risk_request_camera_priority), priority) { priority = it }
+                        }
                     }
-                    if (xt5 && monitor) {
-                        HorizontalDivider(Modifier.padding(top = 9.dp), color = Divider)
-                        Text(stringResource(R.string.risk_default_readonly),
-                            Modifier.padding(top = 8.dp), color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-                        CheckLine(stringResource(R.string.risk_preview_cleanup), previewCleanup) { previewCleanup = it; agreed = false }
-                        Text(stringResource(R.string.risk_preview_cleanup_note),
-                            color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                }, {
+                    if (xt5) {
+                        CheckLine(stringResource(R.string.risk_release_stills), release) { release = it }
+                        Text(stringResource(R.string.risk_release_note), color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
                     }
-                    if (xt5) TextButton({ advanced = !advanced }, contentPadding = PaddingValues(0.dp)) {
-                        Text(stringResource(if (advanced) R.string.risk_options_collapse else R.string.risk_options_expand))
-                        Icon(if (advanced) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+                    Text(stringResource(if (monitor) R.string.risk_default_readonly else R.string.risk_viewfinder_off),
+                        Modifier.padding(top = 8.dp), color = White, fontSize = 13.sp, lineHeight = 18.sp)
+                    if (xt5 && monitor) Text(stringResource(R.string.risk_preview_cleanup_note),
+                        Modifier.padding(top = 4.dp), color = Amber, fontSize = 12.sp, lineHeight = 17.sp)
+                    if (changesSettings) Text(stringResource(R.string.risk_write_warning),
+                        Modifier.padding(top = 5.dp), color = Amber, fontSize = 12.sp, lineHeight = 17.sp)
+                })
+            }
+            HorizontalDivider(color = Divider)
+            if (changesSettings) {
+                val summary = listOfNotNull(targets[recording.ordinal].takeIf { needsTransfer },
+                    stringResource(R.string.risk_request_camera_priority).takeIf { priority })
+                Text(stringResource(R.string.risk_confirm) + " · " + summary.joinToString(" + "),
+                    Modifier.padding(top = 4.dp), fontSize = 12.sp, lineHeight = 16.sp, color = Amber)
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+                if (!canStart) {
+                    Primary(stringResource(R.string.queue_paused) + " · " + stringResource(R.string.action_resume),
+                        Icons.Outlined.PlayArrow, click = resume)
+                } else if (xt5 && monitor) {
+                    // Neither path preselects Live cleanup. Only this named action grants it.
+                    OutlinedButton({ start(false) }, Modifier.weight(1f, fill = false), shape = ButtonShape) {
+                        Text(stringResource(R.string.risk_start_monitor))
                     }
-                    if (advanced || priority || (useViewfinder && !monitor)) {
-                        if (useViewfinder) CheckLine(stringResource(R.string.risk_request_live), monitor) { monitor = it; previewCleanup = false; agreed = false }
-                        CheckLine(stringResource(R.string.risk_request_camera_priority), priority) { priority = it; agreed = false }
-                    }
-                    if (changesSettings) {
-                        if (needsTransfer) Text(stringResource(R.string.meta_save_location) + " · " + targets[recording.ordinal],
-                            fontSize = 13.sp, lineHeight = 17.sp,
-                            color = if (recording == RecordingTarget.PHONE_ONLY) Amber else Green)
-                        Text(stringResource(R.string.risk_write_warning), fontSize = 12.sp, lineHeight = 17.sp, color = Amber)
-                        CheckLine(stringResource(R.string.risk_confirm), agreed) { agreed = it }
-                    }
-                    if (advanced) TextButton({ start(release = false) }, enabled = confirmed && !(needsTransfer && paused)) {
-                        Text(stringResource(R.string.risk_apply_connect))
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    TextButton(cancel) { Text(stringResource(R.string.action_cancel)) }
-                    // Only this explicitly labelled action grants Still RAM release for this PTP session.
-                    Button({ start(release = xt5) }, enabled = confirmed && !(xt5 && paused),
-                        modifier = Modifier.weight(1f, fill = false), contentPadding = PaddingValues(14.dp, 8.dp),
-                        shape = ButtonShape, colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Ink)) {
-                        Text(stringResource(when {
-                            xt5 -> R.string.risk_release_stills
-                            useViewfinder && monitor -> R.string.risk_start_monitor
-                            else -> R.string.risk_collect_only
-                        }))
-                    }
+                    Primary(stringResource(R.string.risk_preview_cleanup), Icons.Outlined.CenterFocusStrong,
+                        Modifier.weight(2f, fill = false)) { start(true) }
+                } else {
+                    Primary(stringResource(when {
+                        changesSettings -> R.string.risk_apply_connect
+                        monitor -> R.string.mode_live
+                        else -> R.string.risk_collect_only
+                    }), Icons.Outlined.Usb) { start(false) }
                 }
             }
         }

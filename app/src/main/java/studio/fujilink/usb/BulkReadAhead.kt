@@ -65,7 +65,7 @@ internal interface BufferSink : (ByteArray, Int, Int) -> Unit {
  */
 internal class BulkReadAhead(private val queue: BulkQueue) {
     companion object {
-        const val DEPTH = 4
+        const val DEPTH = 8
         const val MIN_BYTES = 1024 * 1024L
     }
     private val buffers = Array(DEPTH) { ByteBuffer.allocateDirect(BULK_BYTES) }

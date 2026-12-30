@@ -5,7 +5,7 @@
     <string name="connection_incomplete">Connection failed</string>
     <string name="connection_connect_camera">Connect camera</string>
     <string name="connection_wait_closing">Wait for the session to close before turning off the camera</string>
-    <string name="connection_tether_instruction">Set the camera to USB TETHER SHOOTING AUTO and review the card risk before connecting</string>
+    <string name="connection_tether_instruction">Review the card risk before connecting</string>
     <string name="connection_reader_instruction">On the X-T5, select USB CARD READER and connect the phone with a USB-C cable</string>
     <string name="connection_cancel">Cancel connection</string>
     <string name="connection_reconnect">Reconnect</string>

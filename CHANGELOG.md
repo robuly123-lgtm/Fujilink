@@ -1,5 +1,21 @@
 # Changelog / 更新日志
 
+## 1.5.1 — 2026-12-31
+
+### 中文
+
+- 去掉 AUTO 确认弹窗和额外勾选。接入后直接在连接页选择保存位置，默认开启校验后自动释放缓存。改动机身设置时会在连接按钮上方列出本次选择。请先试拍验卡，手机可能是唯一副本。
+- 实时监看点「连续取景 · 允许清除本次临时预览」即可授权本次逐帧刷新。「只读取景」保留不清理小图的选择，部分相机可能只返回首帧。改进拍照时取景与原图的交接，遇到机身短暂忙会有限复查；无法确认安全时保留原图缓存。
+- 传图或取景中断时，可查看标有「拍后预览」的本地照片；恢复后自动切回实时画面。连拍看图时，下一张解码完成后一起切换画面、文件名和拍摄参数。
+- 手机 USB 预读扩大到 128 KiB，保留原图双端校验和同步读取选项。机身缓存容量不变，高速连拍仍可能暂时拍满。增加取景和停止释放的诊断记录。持续监看、写卡和实际速度仍需用实体 X-T5 确认。
+
+### English
+
+- Removed the AUTO prompt and checkbox. Choose the recording destination on the connection screen. Verified buffer release stays on by default. Review any requested camera changes before connecting. Check the SD card after a test shot: the phone may hold the only copy.
+- Choose continuous live view to authorize temporary preview cleanup for this connection. Read-only live view can stall on the first frame. Fujilink now checks for a pending preview at shutter time and briefly rechecks the camera after a busy response. It retains the original in RAM if safe release cannot be confirmed.
+- A labeled local photo can appear during transfer or a live-view interruption. The monitor switches back when a fresh frame arrives. During a burst, the image, filename and exposure details change together after decoding.
+- Increased phone-side USB read-ahead to 128 KiB. Both reread checks and synchronous compatibility mode remain available. Camera capacity is unchanged and fast bursts can still fill the buffer. Diagnostics retain more context for live-view and release failures. Continuous live view, card recording and throughput still need testing on a physical X-T5.
+
 ## 1.5.0 — 2026-12-30
 
 ### 中文

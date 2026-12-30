@@ -92,7 +92,7 @@ internal class LinkHub(private val app: Fujilink) {
     val previewAttempt = MutableStateFlow(0)
     val notice = MutableStateFlow<String?>(null)
     val sessionLock = Mutex()
-    private val diagnostic get() = app.diagnostic
+    internal val diagnostic get() = app.diagnostic
     private var awaiting: UsbDevice? = null
     private var dismissed: String? = null
     private var pendingAction: String? = null
@@ -241,6 +241,7 @@ internal class LinkHub(private val app: Fujilink) {
     private fun start(device: UsbDevice, consent: Consent?) {
         val mode = app.prefs.state.value.mode
         if (mode == Mode.TETHER && consent == null) return
+        diagnostic.beginConnection()
         active = Connection(device, mode, consent)
         state.value = LinkState(Phase.OPENING, device.deviceName, message = tr(R.string.usb_opening_session),
             sessionMode = mode, photosOnly = active?.photosOnly == true)

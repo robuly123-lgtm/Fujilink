@@ -60,17 +60,19 @@ class StartupModeTest {
             ui.onNodeWithText(label(R.string.tab_settings)).performScrollTo().performClick()
             ui.onNodeWithText(label(R.string.instant_transfer_rules)).assertExists()
             hub.state.value = LinkState(Phase.CONFIRM, xt5Confirmation = 1)
-            val connect = ui.onNodeWithText(label(R.string.risk_release_stills))
+            val connect = ui.onNodeWithText(label(R.string.risk_collect_only))
             connect.assertIsDisplayed().assertIsEnabled()
+            ui.onAllNodes(isDialog()).assertCountEquals(0)
+            ui.onNodeWithText(label(R.string.risk_release_stills)).performScrollTo().assertIsOn()
             ui.onNodeWithText(label(R.string.risk_preview_cleanup)).assertDoesNotExist()
             val choices = ui.activity.resources.getStringArray(R.array.recording_targets)
             ui.onNodeWithText(choices[RecordingTarget.UNCHANGED.ordinal]).performScrollTo().assertIsSelected()
             ui.onNodeWithText(choices[RecordingTarget.PHONE_ONLY.ordinal]).performClick().assertIsSelected()
-            connect.assertIsNotEnabled()
+            connect.assertDoesNotExist()
             ui.onNodeWithText(label(R.string.risk_preview_cleanup)).assertDoesNotExist()
             ui.onNodeWithText(label(R.string.risk_release_note)).performScrollTo().assertIsDisplayed()
-            ui.onNodeWithText(label(R.string.risk_confirm)).performScrollTo().performClick()
-            connect.assertIsEnabled()
+            ui.onNodeWithText(label(R.string.risk_confirm), substring = true).assertIsDisplayed()
+            ui.onNodeWithText(label(R.string.risk_apply_connect)).assertIsEnabled()
             val session = SessionQueue("usb", Mode.TETHER, false)
             hub.state.value = LinkState(Phase.READY, sessionMode = Mode.TETHER, monitorSession = session.monitorSession,
                 photosOnly = session.photosOnly)
@@ -179,10 +181,11 @@ class NavigationTest {
             compose.onNodeWithText(s(R.string.back_to_monitor)).performClick()
             app.hub.state.value = LinkState(Phase.CONFIRM, xt5Confirmation = 1)
             compose.onNodeWithText(s(R.string.risk_title)).assertIsDisplayed()
-            compose.onNodeWithText(s(R.string.risk_release_stills)).assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.risk_release_stills)).performScrollTo().assertIsOn()
             compose.onNodeWithText(s(R.string.risk_options_expand)).performScrollTo().performClick()
             target(RecordingTarget.PHONE_AND_CARD).performScrollTo().performClick()
-            compose.onNodeWithText(s(R.string.risk_release_stills)).assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText(s(R.string.risk_confirm), substring = true).assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.risk_preview_cleanup)).assertIsDisplayed().assertIsEnabled()
             compose.onNodeWithText(s(R.string.action_cancel)).assertIsDisplayed().performClick()
         } finally {
             app.prefs.edit { original }
@@ -254,6 +257,50 @@ class NavigationTest {
         } finally { appHub.state.value = LinkState() }
     }
 
+    @Test fun interruptedMonitorLabelsSavedReviewDuringTransferAndReturnsOnlyOnFreshLiveFrame() {
+        val file = File.createTempFile("monitor", ".jpg", compose.activity.cacheDir)
+        try {
+            val image = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
+            image.eraseColor(Color.BLUE)
+            file.outputStream().use { check(image.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+            image.recycle()
+            val shot = Photo("saved", file.toUri().toString(), "SAVED.JPG", "SAVED.JPG", "",
+                file.length(), 0, 0, 0, SOURCE_VERIFIED)
+            val label = s(R.string.live_review_description, shot.original)
+            hub.state.value = LinkState(Phase.READY, sessionMode = Mode.TETHER, liveSupported = true)
+            hub.live.value = LiveFeed(issue = s(R.string.live_stale_readonly))
+            hub.received.value = ReceivedPhoto(shot, SystemClock.elapsedRealtime() - 4000)
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(label).assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.live_view)).assertDoesNotExist()
+            compose.onNodeWithText(s(R.string.live_stale_readonly)).assertIsDisplayed()
+            val attempt = hub.previewAttempt.value
+            compose.onNodeWithText(s(R.string.action_retry_live)).assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals(attempt + 1, hub.previewAttempt.value) }
+            hub.progress.value = Progress("next", "NEXT.RAF", TransferStage.COPYING)
+            compose.onNodeWithText("NEXT.RAF", substring = true).assertIsDisplayed()
+            compose.onNodeWithContentDescription(label).assertIsDisplayed()
+            hub.live.value = LiveFeed(file.readBytes(), SystemClock.elapsedRealtime() - 3000)
+            hub.progress.value = null
+            compose.onNodeWithText(label).assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.live_view)).assertDoesNotExist()
+            hub.live.value = LiveFeed(file.readBytes(), SystemClock.elapsedRealtime())
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithContentDescription(s(R.string.live_view_description)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(label).assertDoesNotExist()
+            compose.onNodeWithText(s(R.string.live_view)).assertIsDisplayed()
+        } finally {
+            hub.progress.value = null
+            hub.received.value = null
+            hub.live.value = LiveFeed()
+            hub.state.value = LinkState()
+            file.delete()
+        }
+    }
+
     @Test fun savedThumbnailNeverReplacesLiveOrOverlapsNextTransfer() {
         val appHub = hub
         val file = File.createTempFile("review", ".jpg", compose.activity.cacheDir)
@@ -319,7 +366,7 @@ class NavigationTest {
     private fun target(choice: RecordingTarget) = compose.onNodeWithText(
         compose.activity.resources.getStringArray(R.array.recording_targets)[choice.ordinal])
 
-    @Test fun storageOptionsResetConsentWhileTheDefaultActionReleasesVerifiedCaptures() {
+    @Test fun connectionPageNamesSelectedChangesAndResetsChoicesForEachAttachment() {
         val app = compose.activity.application as Fujilink
         val original = app.prefs.state.value
         try {
@@ -327,8 +374,11 @@ class NavigationTest {
             val unchanged = target(RecordingTarget.UNCHANGED)
             val card = target(RecordingTarget.PHONE_AND_CARD)
             val phone = target(RecordingTarget.PHONE_ONLY)
-            val consent = compose.onNodeWithText(s(R.string.risk_confirm))
-            val apply = compose.onNodeWithText(s(R.string.risk_release_stills))
+            val consent = compose.onNodeWithText(s(R.string.risk_confirm), substring = true)
+            val release = compose.onNodeWithText(s(R.string.risk_release_stills))
+            val apply = compose.onNodeWithText(s(R.string.risk_preview_cleanup))
+            compose.onAllNodes(isDialog()).assertCountEquals(0)
+            compose.onAllNodesWithText("AUTO", substring = true).assertCountEquals(0)
             val notes = compose.activity.resources.getStringArray(R.array.recording_notes)
             assertEquals(RecordingTarget.entries.size, notes.size)
             unchanged.performScrollTo().assertIsSelected()
@@ -336,28 +386,26 @@ class NavigationTest {
             compose.onNodeWithText(s(R.string.risk_apply_connect)).assertDoesNotExist()
             card.assertIsNotSelected().performClick().assertIsSelected()
             compose.onNodeWithText(s(R.string.risk_request_raw_jpeg)).performScrollTo().assertIsDisplayed()
-            apply.assertIsNotEnabled()
-            consent.performScrollTo().assertIsOff().performClick()
+            consent.assertIsDisplayed().assertHasNoClickAction()
             apply.assertIsEnabled()
             phone.performScrollTo().performClick().assertIsSelected()
             card.assertIsNotSelected()
             unchanged.assertIsNotSelected()
             compose.onNodeWithText(notes[RecordingTarget.PHONE_ONLY.ordinal]).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText(s(R.string.risk_request_raw_jpeg)).assertDoesNotExist()
-            compose.onNodeWithText(s(R.string.risk_preview_cleanup)).performScrollTo().assertIsOff()
-            consent.performScrollTo().assertIsOff().performClick()
+            compose.onNodeWithText(s(R.string.risk_start_monitor)).assertIsDisplayed()
+            consent.assertIsDisplayed()
+            release.performScrollTo().assertIsOn().performClick().assertIsOff()
             apply.assertIsEnabled()
-            compose.onNodeWithText(s(R.string.risk_preview_cleanup)).performScrollTo().performClick()
-            apply.assertIsNotEnabled()
             unchanged.performScrollTo().performClick().assertIsSelected()
             consent.assertDoesNotExist()
             apply.assertIsEnabled()
             phone.performScrollTo().performClick()
-            consent.performScrollTo().assertIsOff().performClick()
+            consent.assertIsDisplayed()
             hub.state.value = LinkState(Phase.CONFIRM, "usb", xt5Confirmation = 2)
             unchanged.performScrollTo().assertIsSelected()
             consent.assertDoesNotExist()
-            compose.onNodeWithText(s(R.string.risk_preview_cleanup)).performScrollTo().assertIsOff()
+            release.performScrollTo().assertIsOn()
             apply.assertIsEnabled()
             assertEquals(original, app.prefs.state.value)
         } finally { hub.state.value = LinkState() }
@@ -369,12 +417,12 @@ class NavigationTest {
             hub.paused.value = true
             hub.state.value = LinkState(Phase.CONFIRM, xt5Confirmation = 1)
             target(RecordingTarget.PHONE_ONLY).performScrollTo().performClick()
-            compose.onNodeWithText(s(R.string.risk_confirm)).performScrollTo().performClick()
-            compose.onNodeWithText(s(R.string.risk_release_stills)).assertIsNotEnabled()
+            compose.onNodeWithText(s(R.string.risk_confirm), substring = true).assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.risk_preview_cleanup)).assertDoesNotExist()
             assertTrue(hub.paused.value)
             compose.onNodeWithText(s(R.string.queue_paused) + " · " + s(R.string.action_resume))
-                .performScrollTo().performClick()
-            compose.onNodeWithText(s(R.string.risk_release_stills)).assertIsEnabled()
+                .performClick()
+            compose.onNodeWithText(s(R.string.risk_preview_cleanup)).assertIsEnabled()
             assertFalse(hub.paused.value)
         } finally {
             hub.state.value = LinkState()
@@ -382,30 +430,31 @@ class NavigationTest {
         }
     }
 
-    @Test fun defaultConsentNeverEnablesPreferenceWritesWithoutAnExtraConfirmation() {
+    @Test fun cameraSettingsAreExplicitAndTheConnectionPageNeverRequiresAnAutoCheckbox() {
         val states = hub.state
         try {
             states.value = LinkState(Phase.CONFIRM, xt5Confirmation = 1)
             compose.onNodeWithText(s(R.string.risk_title), substring = true).assertIsDisplayed()
             val cleanup = compose.onNodeWithText(s(R.string.risk_preview_cleanup))
             val release = compose.onNodeWithText(s(R.string.risk_release_stills))
-            release.assertIsDisplayed().assertIsEnabled()
-            cleanup.performScrollTo().assertIsOff().performClick().assertIsOn()
+            release.performScrollTo().assertIsOn()
+            cleanup.assertIsDisplayed().assertHasClickAction()
+            compose.onNodeWithText(s(R.string.risk_confirm), substring = true).assertDoesNotExist()
             compose.onNodeWithText(s(R.string.risk_options_expand)).performScrollTo().performClick()
             compose.onNodeWithText(s(R.string.risk_request_live)).performScrollTo().performClick()
             cleanup.assertDoesNotExist()
             release.assertIsEnabled()
             compose.onNodeWithText(s(R.string.risk_request_camera_priority)).performScrollTo().performClick()
-            release.assertIsNotEnabled()
-            compose.onNodeWithText(s(R.string.risk_confirm)).performScrollTo().performClick()
-            release.assertIsEnabled()
+            compose.onNodeWithText(s(R.string.risk_confirm), substring = true).assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.risk_apply_connect)).assertIsEnabled()
             target(RecordingTarget.PHONE_AND_CARD).performScrollTo().performClick()
-            release.assertIsNotEnabled()
+            compose.onNodeWithText(s(R.string.risk_confirm), substring = true).assertIsDisplayed()
+            compose.onAllNodesWithText("AUTO", substring = true).assertCountEquals(0)
             compose.onNodeWithText(s(R.string.action_cancel)).performClick()
             compose.onNodeWithText(s(R.string.status_disconnected)).assertIsDisplayed()
             states.value = LinkState(Phase.CONFIRM, xt5Confirmation = 2)
-            cleanup.performScrollTo().assertIsOff()
-            release.assertIsEnabled()
+            cleanup.assertIsDisplayed()
+            release.performScrollTo().assertIsOn()
         } finally { states.value = LinkState() }
     }
 
@@ -564,7 +613,6 @@ class NavigationTest {
                 }
                 val p = Photo(name, file.toUri().toString(), name, name, "", file.length(), 0, 0, 0, SOURCE_VERIFIED)
                 hub.received.value = ReceivedPhoto(p, SystemClock.elapsedRealtime())
-                compose.onNodeWithText(name).assertIsDisplayed()
                 try {
                     compose.waitUntil(5000) {
                         compose.onAllNodesWithContentDescription(s(R.string.live_review_description, name)).fetchSemanticsNodes().isNotEmpty()
@@ -572,6 +620,7 @@ class NavigationTest {
                 } catch (e: ComposeTimeoutException) {
                     throw AssertionError("Missing decoded preview of $name: ${compose.onRoot().printToString()}", e)
                 }
+                compose.onNodeWithText(name).assertIsDisplayed()
                 if (speed == null) compose.onAllNodesWithText("—", useUnmergedTree = true).assertCountEquals(4)
                 else compose.onNodeWithText(if (name == "A.JPG") "1/250 s" else "1/1000 s").assertIsDisplayed()
                 if (name != "A.JPG") compose.onNodeWithText("1/250 s").assertDoesNotExist()

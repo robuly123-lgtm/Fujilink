@@ -26,7 +26,7 @@
     <string name="disconnect_tether_message">请先停止拍摄，核对已保存的原图。断开后机身缓存可能丢失。等应用提示会话已关闭，再关相机、拔线。直接拔线可能使相机无法关机。</string>
     <string name="disconnect_reader_message">应用会等待当前文件处理结束，保留未完成的队列。等会话关闭后再关相机、拔线。</string>
     <string name="risk_title">联机可能不写卡</string>
-    <string name="risk_body">请选择 USB TETHER 自动拍摄（AUTO），先试拍验卡。断线、关机可能丢片，释放缓存后手机可能是唯一副本。</string>
+    <string name="risk_body">先试拍验卡。断线或关机可能丢片，释放缓存后手机可能是唯一副本。</string>
     <!-- RecordingTarget order. These new controls use Chinese until translation work resumes. -->
     <string-array name="recording_targets" translatable="false">
         <item>沿用机身设置</item>
@@ -38,20 +38,20 @@
         <item>@string/risk_request_raw_jpeg</item>
         <item>请求机身不把新照片写入 SD 卡。手机可能是唯一副本，断开前请核对原图。</item>
     </string-array>
-    <string name="risk_default_readonly">实时监看：传原图时暂停取景。要连续刷新，请另行允许清除临时预览。</string>
+    <string name="risk_default_readonly">拍照时优先收原图，传完再恢复取景。</string>
     <string name="risk_viewfinder_off">即拍即传：不请求取景。自动接收新拍的所有支持格式，校验后全屏显示。</string>
-    <string name="risk_release_stills">连接并在校验后自动释放缓存</string>
-    <string name="risk_release_note">本次自动接收新拍原图。手机落盘与相机复读一致后，逐张移除机身临时副本，不删除 SD 卡照片。</string>
-    <string name="risk_preview_cleanup">连续取景：允许清除本次临时预览</string>
-    <string name="risk_preview_cleanup_note">此项只清除取景小图，未勾选时部分机身只返回首帧。</string>
+    <string name="risk_release_stills">校验后自动释放缓存</string>
+    <string name="risk_release_note">开启后自动收取新拍原图，手机和相机复读一致才移除机身临时副本。关闭后可能拍满。不会删除 SD 卡照片。</string>
+    <string name="risk_preview_cleanup">连续取景 · 允许清除本次临时预览</string>
+    <string name="risk_preview_cleanup_note">连续取景需要逐帧清除取景小图。只读取景可能停在首帧，影响缓存回收。</string>
     <string name="risk_options_collapse">收起 X-T5 选项</string>
     <string name="risk_options_expand">X-T5 更多选项</string>
     <string name="risk_request_live">请求实时取景</string>
     <string name="risk_write_warning">保存位置或快门优先权的更改在断开后可能仍生效。下次拍摄前请核对写卡设置。</string>
     <string name="risk_request_raw_jpeg">请求机身在 SD 卡也保留新拍的 RAW 和 JPEG。不改变画质设置，请试拍验卡。</string>
     <string name="risk_request_camera_priority">请求机身优先，保留实体快门</string>
-    <string name="risk_confirm">我已选择 AUTO 并确认修改设置</string>
-    <string name="risk_apply_connect">仅连接，不自动释放缓存</string>
-    <string name="risk_start_monitor">已选 AUTO，开始监看</string>
-    <string name="risk_collect_only">已选 AUTO，仅收照片</string>
+    <string name="risk_confirm">连接即确认修改机身设置</string>
+    <string name="risk_apply_connect">确认修改并连接</string>
+    <string name="risk_start_monitor">只读取景</string>
+    <string name="risk_collect_only">连接相机并收图</string>
 </resources>

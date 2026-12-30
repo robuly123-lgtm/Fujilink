@@ -27,7 +27,7 @@ import studio.fujilink.data.Photo
 import studio.fujilink.data.SOURCE_BUSY
 import studio.fujilink.ui.MonitorScreen
 import studio.fujilink.ui.PhotoViewer
-import studio.fujilink.ui.RiskDialog
+import studio.fujilink.ui.ConnectionScreen
 import studio.fujilink.usb.Consent
 import studio.fujilink.usb.RecordingTarget
 import studio.fujilink.usb.ReceivedPhoto
@@ -37,7 +37,7 @@ import java.io.File
 class ViewerTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun primaryActionGrantsOnlyVerifiedRamReleaseAcrossBothModesAndDestinations() {
+    @Test fun inlineConnectionGrantsOnlyTheChosenOperationsAcrossBothModesAndDestinations() {
         ui.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
         ui.waitUntil(5000) { ui.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
         val labels = ui.activity.resources.getStringArray(R.array.recording_targets)
@@ -47,23 +47,30 @@ class ViewerTest {
         ui.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
-                    key(live, xt5) { RiskDialog(live, xt5, false, {}, {}) { granted.add(it) } }
+                    key(live, xt5) { ConnectionScreen(live, xt5, false, {}, {}) { granted.add(it) } }
                 }
             }
         }
         fun node(id: Int) = ui.onNodeWithText(ui.activity.getString(id))
         for (monitor in listOf(false, true)) {
             ui.runOnIdle { live = monitor }
-            val main = node(R.string.risk_release_stills)
+            val release = node(R.string.risk_release_stills)
             node(R.string.risk_title).assertIsDisplayed()
+            ui.onAllNodes(isDialog()).assertCountEquals(0)
+            ui.onAllNodesWithText("AUTO", substring = true).assertCountEquals(0)
+            release.performScrollTo().assertIsOn()
             node(R.string.risk_release_note).performScrollTo().assertIsDisplayed()
             for (target in RecordingTarget.entries) {
                 if (target != RecordingTarget.UNCHANGED) {
                     ui.onNodeWithText(labels[target.ordinal]).performScrollTo().performClick()
-                    main.assertIsNotEnabled()
                     node(R.string.risk_write_warning).performScrollTo().assertIsDisplayed()
-                    node(R.string.risk_confirm).performScrollTo().performClick()
+                    ui.onNodeWithText(ui.activity.getString(R.string.risk_confirm), substring = true).assertIsDisplayed()
                 }
+                val main = node(when {
+                    monitor -> R.string.risk_start_monitor
+                    target == RecordingTarget.UNCHANGED -> R.string.risk_collect_only
+                    else -> R.string.risk_apply_connect
+                })
                 main.assertIsDisplayed().assertIsEnabled().performClick()
                 ui.runOnIdle {
                     val choice = granted.single()
@@ -74,18 +81,29 @@ class ViewerTest {
                     assertEquals(monitor, choice.monitor)
                     granted.clear()
                 }
+                if (monitor) {
+                    node(R.string.risk_preview_cleanup).assertIsDisplayed().performClick()
+                    ui.runOnIdle {
+                        val choice = granted.single()
+                        assertTrue(choice.previewCleanup && choice.monitor && choice.releaseStills)
+                        assertFalse(choice.cameraPriority)
+                        assertEquals(target, choice.recording)
+                        granted.clear()
+                    }
+                }
             }
-            node(R.string.risk_options_expand).performScrollTo().performClick()
-            node(R.string.risk_apply_connect).performScrollTo().performClick()
+            release.performScrollTo().performClick().assertIsOff()
+            node(if (monitor) R.string.risk_preview_cleanup else R.string.risk_apply_connect).performClick()
             ui.runOnIdle {
                 assertFalse(granted.single().releaseStills)
+                assertEquals(monitor, granted.single().previewCleanup)
                 assertEquals(RecordingTarget.PHONE_ONLY, granted.single().recording)
                 granted.clear()
             }
         }
         ui.runOnIdle { xt5 = false }
         node(R.string.risk_release_stills).assertDoesNotExist()
-        node(R.string.risk_start_monitor).performClick()
+        ui.onAllNodesWithText(ui.activity.getString(R.string.mode_live)).onLast().performClick()
         ui.runOnIdle {
             assertFalse(granted.single().releaseStills)
             assertFalse(granted.single().requestsSettings)

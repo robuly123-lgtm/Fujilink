@@ -30,8 +30,8 @@
     <string name="usb_trace_device_info">GetDeviceInfo · %1$d 项操作 / %2$d 类事件</string>
     <string name="usb_trace_d212_scan">X-T5 · 机身声明 D212，保留定时目录扫描</string>
     <string name="usb_cannot_verify_tether_session">无法核实 X-T5 联机会话，不会写入机身设置</string>
-    <string name="usb_requested_setting_not_kept">机身未保持请求的设置；请勿拍摄，先确认写卡状态</string>
-    <string name="usb_cannot_confirm_property">无法确认 %1$s 当前值，请退出菜单或回放后重连</string>
+    <string name="usb_requested_setting_not_kept">机身设置与本次选择不符，请停拍并检查写卡状态</string>
+    <string name="usb_cannot_confirm_property">暂时无法读取 %1$s，请停拍并核对原图与写卡状态，安全断开后重连</string>
     <string name="usb_property_not_compatible">机身未报告兼容的 %1$s 属性，未执行请求</string>
     <string name="usb_property_refused">机身拒绝 %1$s，请勿拍摄并核对写卡设置</string>
     <string name="usb_trace_property_readback">%1$s · 已读回 1，仍须检查实体卡</string>
@@ -39,7 +39,7 @@
     <string name="usb_trace_d212_changed">D212 · 检测到 D20E 变化</string>
     <string name="usb_store_count_invalid">PTP 存储区数量异常</string>
     <string name="usb_object_not_original">对象不属于可读取的 PTP 原图</string>
-    <string name="usb_trace_prefetch_disabled">校验异常，本次会话后续复读使用同步读取</string>
+    <string name="usb_trace_prefetch_disabled">校验异常，本次会话后续使用同步读取</string>
     <string name="usb_trace_interrupt_unavailable">中断事件不可用 · 继续扫描对象</string>
     <string name="usb_close_unconfirmed">机身未确认结束取景或关闭会话，请检查机身状态和原图，勿直接拔线</string>
     <string name="usb_hint_read_interrupted">读取缓存变化时通信中断，重连后仅监听事件并扫描目录</string>
@@ -69,7 +69,7 @@
     <string name="live_stop_unconfirmed">机身未确认结束取景。请核对原图并轻按机身快门返回拍摄界面，再点「重试取景」；仍无法确认时安全重连</string>
     <string name="live_no_frame">机身未提供取景画面，请退出相机菜单或回放</string>
     <string name="live_stale_cleared">取景画面未刷新，已停止显示旧画面</string>
-    <string name="live_stale_readonly">取景未刷新：本次没有可用的临时预览清理（未授权或机身拒绝），部分机身只返回首帧。需要连续取景时请安全重连，并单独勾选该次授权</string>
+    <string name="live_stale_readonly">取景未刷新，临时预览清理不可用。请核对照片，安全重连后选「连续取景」</string>
     <string name="live_unavailable_prefix">实时取景不可用：%1$s</string>
     <string name="usb_mtp_connection_failed">无法取得 USB 连接</string>
     <string name="usb_mtp_open_failed">Android MtpDevice 打开失败</string>
@@ -109,7 +109,7 @@
     <string name="ptp_trace_open_occupied">OpenSession 返回会话占用 · 尝试关闭残留会话</string>
     <string name="ptp_trace_old_close_unconfirmed">残留会话关闭未确认 · %1$s</string>
     <string name="ptp_close_unconfirmed">机身未确认关闭 PTP 会话</string>
-    <string name="ptp_trace_prefetch">GetObject 0x1009 · 源复读预读 4 × 16 KiB</string>
+    <string name="ptp_trace_prefetch">GetObject 0x1009 · 预读 8 × 16 KiB</string>
     <string name="ptp_trace_live_readonly">X-T5 · 只读取景，不清理预览对象</string>
     <string name="live_state_changed">机身取景状态已变化，请检查连接</string>
     <string name="ptp_trace_live_requested">X-T5 · 已请求实时取景</string>

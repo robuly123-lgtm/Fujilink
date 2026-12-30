@@ -9,7 +9,10 @@ import studio.fujilink.R
 import studio.fujilink.core.*
 
 internal class Diagnostics {
+    enum class Area { LIVE, STILL }
     private val lines = ArrayDeque<String>()
+    private val captured = mutableSetOf<Area>()
+    private val problems = ArrayDeque<List<String>>()
     private val events = MutableStateFlow<List<String>>(emptyList())
     val log = events.asStateFlow()
     private val hardware = MutableStateFlow(tr(R.string.diag_no_camera))
@@ -17,6 +20,19 @@ internal class Diagnostics {
     private var publicHardware = tr(R.string.diag_no_device)
     private var repeat = 0
     private var previous = ""
+
+    @Synchronized fun beginConnection() {
+        captured.clear()
+    }
+
+    // Preserve the protocol replies leading up to the first interruption in
+    // each subsystem, even after a later burst or reconnect rolls the log.
+    @Synchronized fun firstProblem(area: Area, reason: String) {
+        if (!captured.add(area)) return
+        val time = displayDate(System.currentTimeMillis(), "HH:mm:ss")
+        problems.addLast(lines.takeLast(12) + "$time  $area · $reason")
+        if (problems.size > 4) problems.removeFirst()
+    }
 
     @Synchronized fun note(event: String) {
         if (previous == event && lines.isNotEmpty()) {
@@ -28,8 +44,9 @@ internal class Diagnostics {
         }
         val time = displayDate(System.currentTimeMillis(), "HH:mm:ss")
         lines.addLast("$time  $event" + if (repeat > 1) " ×$repeat" else "")
-        if (lines.size > 480) lines.removeFirst()
-        events.value = lines.reversed()
+        // Avoid copying the full export history into the UI on every event.
+        if (lines.size > 1600) lines.removeFirst()
+        events.value = lines.takeLast(480).asReversed()
     }
 
     fun inspect(device: UsbDevice, granted: Boolean) {
@@ -87,8 +104,8 @@ internal class Diagnostics {
         }
     }.trim()
 
-    fun export(state: LinkState): String = buildString {
-        appendLine("Fujilink 1.5.0 · Android API ${Build.VERSION.SDK_INT}")
+    @Synchronized fun export(state: LinkState): String = buildString {
+        appendLine("Fujilink 1.5.1 · Android API ${Build.VERSION.SDK_INT}")
         if (state.sessionMode == Mode.TETHER) {
             appendLine(tr(if (state.photosOnly) R.string.mode_instant else R.string.mode_live))
             appendLine(tr(if (state.camera?.releaseStills == true) R.string.trace_still_enabled else R.string.trace_still_disabled))
@@ -99,6 +116,11 @@ internal class Diagnostics {
         appendLine("USB / PTP")
         // No user-controlled text, system paths, USB serials, storage labels, filenames,
         // EXIF, URIs or content hashes are sent to note().
-        appendLine(events.value.asReversed().joinToString("\n"))
+        for (problem in problems) {
+            if (problem.size > 1 && lines.any { it === problem.first() }) continue
+            appendLine(problem.joinToString("\n"))
+            appendLine("…")
+        }
+        appendLine(lines.joinToString("\n"))
     }
 }
