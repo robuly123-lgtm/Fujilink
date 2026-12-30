@@ -45,7 +45,7 @@ class ViewerTest {
             b.recycle()
             val p = Photo("file", f.toUri().toString(), "FILE.JPG", "FILE.JPG", "", f.length(), 0, 0, 0, SOURCE_BUSY)
             val camera = CameraInfo("test", "X-T5", "", "", emptySet(), emptySet(), emptyList(),
-                usbMode = 5, mediaRecord = 4, bufferFree = 10, isFuji = true)
+                usbMode = 5, mediaRecord = 4, bufferFree = 10, isFuji = true, releaseStills = true)
             val link = LinkState(Phase.READY, camera = camera, sessionMode = Mode.TETHER, photosOnly = true)
             ui.setContent {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
@@ -56,10 +56,13 @@ class ViewerTest {
             }
             val warning = ui.onNodeWithText(app.getString(R.string.monitor_media_none))
             warning.assertIsDisplayed()
+            val buffer = ui.onNodeWithText(app.getString(R.string.still_active, "10"))
+            buffer.assertIsDisplayed()
             app.hub.received.value = ReceivedPhoto(p, SystemClock.elapsedRealtime())
             ui.onNodeWithText("FILE.JPG").assertIsDisplayed()
             ui.onNodeWithText(app.getString(R.string.source_busy)).assertIsDisplayed()
             warning.assertIsDisplayed()
+            buffer.assertIsDisplayed()
             ui.onNodeWithText(app.getString(R.string.meta_film_simulation)).assertIsDisplayed()
         } finally {
             app.hub.received.value = null

@@ -1,5 +1,6 @@
 package studio.fujilink.transfer
 
+import android.mtp.MtpEvent.*
 import android.os.SystemClock
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
@@ -66,7 +67,18 @@ internal class TransferEngine(
     private val tether = session.mode == Mode.TETHER
     private val viewfinder = if (tether && session.monitorRequested) port.viewfinder else null
     private val monitor = LiveMonitor(viewfinder, { if (!session.closed) hub.live.value = it }, trace)
-    private fun options() = runtime.settings.value.forSession(session.photosOnly)
+    private val verifiedTransfer = tether && session.releaseRequested &&
+        (session.verifiedCamera == null || session.verifiedCamera == port.info.identity)
+    private val release = if (verifiedTransfer) port.stillRelease else null
+    // A late ObjectAdded, a manual import or a persisted newCapture flag is insufficient.
+    // Only a real addition to this port's catalog after its baseline can qualify.
+    private val protectedHandles = hashSetOf<Int>()
+    private val releasable = hashSetOf<Int>()
+    private val awaitingRemoval = mutableMapOf<Int, Pair<RemotePhoto, Long>>()
+    private var reconcileAfterRelease = false
+    private var releaseIssue: String? = null
+    private var releaseBlocked = false
+    private fun options() = runtime.settings.value.forSession(session.photosOnly, verifiedTransfer)
     private var seenOptions = options()
     private var nextScan = 0L
     private var scanBeforePreview = false
@@ -92,6 +104,7 @@ internal class TransferEngine(
 
     suspend fun run() {
         val id = port.info.identity
+        if (verifiedTransfer) session.verifiedCamera = id
         if (session.pendingCamera != id) {
             session.pendingCaptures.clear()
             session.pendingCamera = id
@@ -105,6 +118,14 @@ internal class TransferEngine(
         }
         checkRunning()
         trace(tr(R.string.trace_queue_loaded, queue.size))
+        if (tether) {
+            trace(tr(if (session.monitorRequested) R.string.mode_live else R.string.mode_instant))
+            trace(tr(if (release != null) R.string.trace_still_enabled else R.string.trace_still_disabled))
+            if (session.releaseRequested && release == null) {
+                releaseIssue = tr(R.string.still_not_available)
+                trace(checkNotNull(releaseIssue))
+            }
+        }
         hub.live.value = if (session.failedLiveAttempt == hub.previewAttempt.value)
             LiveFeed(issue = tr(R.string.live_interrupted_resumed)) else LiveFeed()
         val unavailable = when {
@@ -115,9 +136,10 @@ internal class TransferEngine(
             else -> tr(R.string.live_no_interface)
         }
         unavailable?.let(trace)
-        hub.state.update { if (session.closed) it else LinkState(Phase.SCANNING, session.deviceName, port.info,
+        hub.state.update { if (session.closed) it else LinkState(Phase.SCANNING, session.deviceName, cameraState(port.info),
             tr(R.string.engine_reading_camera), sessionMode = session.mode, liveSupported = viewfinder != null,
-            reason = unavailable, monitorSession = session.monitorSession, photosOnly = session.photosOnly) }
+            reason = unavailable, monitorSession = session.monitorSession, photosOnly = session.photosOnly,
+            verifiedTransfer = verifiedTransfer) }
         updateIssue()
         nextStatus = now() + 12_000
         while (true) {
@@ -136,6 +158,7 @@ internal class TransferEngine(
             }
             if (now() >= nextScan) scan()
             if (now() >= nextStatus) status()
+            if (reconcileAfterRelease && scanFailures > 0) { delay(55); continue }
             deferred.forEach { (id, value) -> if (value.first <= now()) reading.add(id) }
             if (reading.isNotEmpty()) readBatch()
             if (initialScan && reading.isEmpty() && scanFailures == 0) {
@@ -144,8 +167,28 @@ internal class TransferEngine(
                 reconcileQueue()
                 dirty = true
             }
+            if (reconcileAfterRelease) {
+                if (reading.isNotEmpty()) continue
+                reconcileAfterRelease = false
+                reconcileQueue()
+            }
             if (dirty && (reading.isEmpty() || now() - lastUi >= 300)) publishCatalog()
             if (!dirty) publishGallery()
+            // Some bodies acknowledge the command before updating the catalog. Wait for
+            // disappearance or a different object before touching the next handle or Live.
+            if (!releaseBlocked && awaitingRemoval.isNotEmpty()) {
+                if (awaitingRemoval.values.any { now() - it.second >= 2_000 }) {
+                    blockRelease(tr(R.string.still_still_present))
+                } else {
+                    if (scanFailures == 0) {
+                        reconcileAfterRelease = true
+                        fullRescan = true
+                        nextScan = 0
+                    }
+                    delay(150)
+                    continue
+                }
+            }
             val currentOptions = options()
             val candidate = if (hub.paused.value) null else queue.values.firstOrNull { task ->
                 task.error == null && task.remote.sameObject(catalog[task.remote.handle]) &&
@@ -157,7 +200,7 @@ internal class TransferEngine(
                     hub.progress.value = Progress(candidate.key, candidate.remote.name,
                         TransferStage.PREPARING, total = candidate.remote.bytes)
                 }
-                if (tether) handlePreview(false)
+                if (tether) handlePreview(false, candidate.remote.takeIf { candidate.newCapture })
                 // Let a second capture (especially the other half of RAW+JPEG)
                 // start its own stability interval while this file settles. No
                 // transfer, preview or thumbnail runs during the event wait.
@@ -170,9 +213,14 @@ internal class TransferEngine(
                     }
                     continue
                 }
-                transfer(candidate, currentOptions)
+                val saved = transfer(candidate, currentOptions)
                 checkRunning()
                 if (tether) {
+                    if (saved != null) {
+                        releaseVerified(candidate, saved)
+                        checkRunning()
+                        if (viewfinder != null && candidate.newCapture) monitor.afterCapture()
+                    }
                     pollEvent(2)
                     scanBeforePreview = viewfinder != null
                 } else serveThumb()
@@ -184,7 +232,8 @@ internal class TransferEngine(
             if (reading.isNotEmpty()) continue
             if (!tether && deferred.isEmpty()) updateWakeLock(false)
             if (tether) {
-                val canWatch = !initialScan && hub.monitoring.value && viewfinder != null
+                val canWatch = !initialScan && hub.monitoring.value && viewfinder != null &&
+                    (release == null || deferred.keys.none { it in releasable })
                 // A second still can arrive without an interrupt during either read.
                 // Check once after the queue drains, before restarting OpenCapture.
                 if (canWatch && scanBeforePreview && scanFailures == 0) {
@@ -214,10 +263,16 @@ internal class TransferEngine(
         }
     }
 
-    private fun handlePreview(visible: Boolean): Boolean {
+    private fun handlePreview(visible: Boolean, capture: RemotePhoto? = null): Boolean {
         val attempt = hub.previewAttempt.value
         if (session.failedLiveAttempt == attempt) return false
-        return try { monitor.tick(now(), visible, attempt) }
+        return try {
+            if (capture == null) monitor.tick(now(), visible, attempt)
+            else {
+                monitor.suspendPreview(capture)
+                false
+            }
+        }
         catch (e: TransportLost) {
             session.failedLiveAttempt = attempt
             throw e
@@ -304,9 +359,19 @@ internal class TransferEngine(
         scanFailures = 0
         scanBeforePreview = false
         checkRunning()
+        if (release != null && !releaseBlocked && port.stillRelease == null)
+            blockRelease(tr(R.string.still_identity_unknown))
         updateCamera(port.info)
         total = handles.size
         val (added, removed) = index.diff(handles)
+        if (release != null) {
+            if (initialScan) protectedHandles.addAll(handles.asList())
+            else {
+                // A baseline object that moved could now look new. Keep collecting, revoke releases.
+                if (!releaseBlocked && removed.any { it in protectedHandles }) blockRelease(tr(R.string.still_identity_unknown))
+                for (handle in added) if (handle !in protectedHandles) releasable.add(handle)
+            }
+        }
         if (tether) {
             if (initialScan && session.pendingCaptures.isNotEmpty()) session.pendingCaptures.retainAll(handles.toSet())
             for (handle in added) if (index.isNew(handle)) session.pendingCaptures.add(handle)
@@ -316,6 +381,8 @@ internal class TransferEngine(
             dirty = true
         }
         for (handle in removed) {
+            releasable.remove(handle)
+            if (awaitingRemoval.remove(handle) != null) trace(tr(R.string.trace_still_gone))
             session.pendingCaptures.remove(handle)
             // A later shot can use the same volatile handle, size, name and time.
             // Do not trust the old key after a disappearance; compare actual bytes.
@@ -332,7 +399,7 @@ internal class TransferEngine(
             deferred.remove(handle)
             stableAt.remove(handle)
         }
-        if (removed.isNotEmpty() && !initialScan) {
+        if (removed.isNotEmpty() && !initialScan && !reconcileAfterRelease) {
             queue.values.filter { it.error == null && it.remote.handle in removed }.forEach {
                 fail(it, tr(R.string.fail_object_removed))
             }
@@ -354,6 +421,8 @@ internal class TransferEngine(
         }
     }
 
+    private fun cameraState(info: CameraInfo) = info.copy(releaseStills = release != null && !releaseBlocked)
+
     private fun updateCamera(info: CameraInfo) {
         if (session.closed) return
         val state = tr(R.string.engine_camera_state, info.usbMode?.toString() ?: "?", info.mediaRecord?.toString() ?: "?",
@@ -363,11 +432,20 @@ internal class TransferEngine(
             lastCameraState = state
             trace(tr(R.string.trace_camera_state, state))
         }
-        if (hub.state.value.camera != info) hub.state.update { it.copy(camera = info) }
+        val camera = cameraState(info)
+        if (hub.state.value.camera != camera) hub.state.update { it.copy(camera = camera) }
         val slots = info.bufferFree
-        if (slots != null && slots <= 2 && slots != lastFree) {
-            hub.notice.value = if (slots == 0) tr(R.string.notice_buffer_full_engine)
-                else tr(R.string.notice_buffer_low_engine, slots)
+        fun lowBuffer(count: Int) = if (count == 0) tr(R.string.notice_buffer_full_engine)
+            else tr(R.string.notice_buffer_low_engine, count)
+        if (slots != null && slots != lastFree) {
+            if (slots <= 2) hub.notice.value = lowBuffer(slots)
+            else lastFree?.takeIf { it <= 2 }?.let { hub.notice.compareAndSet(lowBuffer(it), null) }
+        }
+        if (slots != null && slots > 2 && lastProblem == tr(R.string.problem_storage_full)) {
+            hub.notice.compareAndSet(lastProblem, null)
+            lastProblem = ""
+            updateIssue()
+            dirty = true
         }
         lastFree = slots
     }
@@ -375,8 +453,12 @@ internal class TransferEngine(
     private fun status() {
         nextStatus = now() + if (tether) 8_000L else 30_000L
         try {
+            val previous = port.info.stores.map { it.id }.toSet()
             val info = port.refresh()
             validateMode(info, session.mode)
+            if (release != null && !releaseBlocked && (previous != info.stores.map { it.id }.toSet() ||
+                    info.readableStores().singleOrNull()?.confirmedStillRam != true || info.usbMode != 5))
+                blockRelease(tr(R.string.still_identity_unknown))
             updateCamera(info)
         } catch (e: PtpRefused) { trace(e.detail) }
     }
@@ -416,6 +498,14 @@ internal class TransferEngine(
                 port.info.stores.any { it.volatile && it.id == obj.storage }) index.observed(handle)
             val old = catalog.put(handle, obj)
             val addedEvent = announced.remove(handle)
+            val acknowledged = awaitingRemoval[handle]
+            if (acknowledged != null) {
+                if (obj.sameObject(acknowledged.first)) continue
+                // The other member of a pair may have taken over the released handle.
+                awaitingRemoval.remove(handle)
+                trace(tr(R.string.trace_still_reused))
+                releasable.add(handle)
+            }
             if (obj.sameObject(old)) {
                 if (old?.thumbBytes != obj.thumbBytes) photosChanged = true
                 if (addedEvent && tether && port.info.stores.any { it.id == obj.storage && it.volatile }) {
@@ -429,6 +519,7 @@ internal class TransferEngine(
             }
             photosChanged = true
             if (old != null) {
+                if (handle in protectedHandles && !releaseBlocked) blockRelease(tr(R.string.still_identity_unknown))
                 index.observed(handle)
                 if (tether) session.pendingCaptures.add(handle)
                 val pending = queue[old.key()]
@@ -438,7 +529,7 @@ internal class TransferEngine(
                         dao.rebind(pending.key, replacement)
                         queue.remove(pending.key)
                         queue[replacement.key] = replacement
-                    } else fail(pending, tr(R.string.fail_handle_reused))
+                    } else if (!reconcileAfterRelease) fail(pending, tr(R.string.fail_handle_reused))
                 }
             }
             stableAt[handle] = now()
@@ -512,35 +603,49 @@ internal class TransferEngine(
         ) }
     }
 
-    private suspend fun pollEvent(timeout: Long) {
-        val event = port.event(timeout) ?: return
-        if (port.info.isFuji && event.handle == FUJI_LIVE_HANDLE && event.code in setOf(0x4002, 0x4003, 0x4009, 0x400b)) return
+    private suspend fun pollEvent(timeout: Long): CameraEvent? {
+        val event = port.event(timeout) ?: return null
+        if (port.info.isFuji && event.handle == FUJI_LIVE_HANDLE && event.code in setOf(
+                EVENT_OBJECT_ADDED, EVENT_OBJECT_REMOVED, EVENT_OBJECT_INFO_CHANGED, EVENT_REQUEST_OBJECT_TRANSFER)) return event
         trace(tr(R.string.trace_ptp_event, event.code.hex()))
         when (event.code) {
-            0x4002, 0x4009, 0x400b -> {
+            EVENT_OBJECT_ADDED, EVENT_OBJECT_INFO_CHANGED, EVENT_REQUEST_OBJECT_TRANSFER -> {
                 val key = event.handle
                 if (key != null && key != 0 && key != -1 && !(port.info.isFuji && key == FUJI_LIVE_HANDLE)) {
-                    if (event.code != 0x4009) {
+                    if (event.code != EVENT_OBJECT_INFO_CHANGED) {
                         index.observed(key)
                         if (tether) session.pendingCaptures.add(key)
-                        if (event.code == 0x4002 && key in catalog) announced.add(key)
+                        if (event.code == EVENT_OBJECT_ADDED && key in catalog) announced.add(key)
                     }
-                    reading.add(key)
+                    // In a releasing session a delayed event may refer to an already removed file.
+                    // Scan the Still list first; never authorize from the interrupt alone.
+                    if (release == null || key in catalog) reading.add(key)
                 }
                 nextScan = 0
             }
-            0x4003, 0x400d, 0x400e -> nextScan = 0
+            EVENT_OBJECT_REMOVED -> nextScan = 0
+            EVENT_CAPTURE_COMPLETE, EVENT_UNREPORTED_STATUS -> {
+                nextScan = 0
+                nextReuseCheck = 0
+            }
+            EVENT_DEVICE_RESET, EVENT_STORE_ADDED, EVENT_STORE_REMOVED -> {
+                // Device reset or a storage topology change invalidates the original baseline.
+                if (release != null && !releaseBlocked) blockRelease(tr(R.string.still_identity_unknown))
+                nextScan = 0
+                nextStatus = 0
+            }
             Fuji.OBJECT_ADDED -> if (port.info.isFuji) {
                 nextScan = 0
                 nextReuseCheck = 0
             }
-            0x4004, 0x4005, 0x400c -> { nextScan = 0; nextStatus = 0 }
-            0x400a -> {
+            EVENT_STORAGE_INFO_CHANGED -> { nextScan = 0; nextStatus = 0 }
+            EVENT_STORE_FULL -> {
                 lastProblem = tr(R.string.problem_storage_full)
                 updateIssue()
                 hub.notice.value = lastProblem
             }
         }
+        return event
     }
 
     private fun serveThumb(): Boolean {
@@ -564,7 +669,7 @@ internal class TransferEngine(
         val issue = when {
             outOfSpace -> NoSpace().detail
             failures.isNotEmpty() -> tr(R.string.issue_failed_count, failures.size, failures.values.first())
-            else -> lastProblem.ifEmpty { null }
+            else -> releaseIssue ?: lastProblem.ifEmpty { null }
         }
         hub.state.update { it.copy(transferIssue = issue) }
     }
@@ -579,7 +684,66 @@ internal class TransferEngine(
         trace(tr(R.string.trace_task_failed, reason))
     }
 
-    private suspend fun transfer(task: TransferTask, opts: Options) {
+    private fun blockRelease(reason: String) {
+        releaseBlocked = true
+        releaseIssue = reason
+        trace(reason)
+        updateCamera(port.info)
+        updateIssue()
+    }
+
+    // Outside the download retry loop: a lost acknowledgement must never repeat a deletion
+    // or turn a published original back into a pending transfer.
+    private suspend fun releaseVerified(task: TransferTask, saved: Saved) {
+        val operation = release ?: return
+        val p = task.remote
+        if (releaseBlocked || !task.newCapture || p.storage != FUJI_STILLS || !releasable.remove(p.handle)) return
+        val context = currentCoroutineContext()
+        fun active() = context.isActive && !session.closed && !hub.paused.value && !releaseBlocked && catalog[p.handle] == p
+        try {
+            if (!active() || !runtime.store.verifiedPublished(saved, p)) {
+                if (!session.closed) {
+                    releaseIssue = tr(R.string.still_retained)
+                    trace(checkNotNull(releaseIssue))
+                    updateIssue()
+                }
+                return
+            }
+            // A reset or card change can arrive on the interrupt endpoint while Bulk IN
+            // is reading the original. Process pending events before the final checks.
+            for (i in 1..32) {
+                if (!active()) break
+                val e = pollEvent(2) ?: break
+                if (releaseBlocked) return
+                if (i == 32 || (e.code == EVENT_OBJECT_REMOVED && e.handle == p.handle)) {
+                    blockRelease(tr(R.string.still_identity_unknown))
+                    return
+                }
+            }
+            if (!operation.release(p, ::active)) {
+                if (!session.closed) {
+                    trace("Still RAM · ObjectFormat ${p.format.hex()}")
+                    blockRelease(tr(R.string.still_identity_unknown))
+                }
+                return
+            }
+            awaitingRemoval[p.handle] = p to now()
+            trace(tr(R.string.trace_still_accepted))
+            // A release can shift other handles, even when the number of objects stays constant.
+            reconcileAfterRelease = true
+            fullRescan = true
+            nextScan = 0
+        } catch (e: TransportLost) {
+            trace(tr(R.string.still_unconfirmed))
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            blockRelease(tr(R.string.still_release_failed, e.publicReason()))
+        }
+    }
+
+    private suspend fun transfer(task: TransferTask, opts: Options): Saved? {
         val p = task.remote
         try {
             for (tryNo in 1..3) {
@@ -604,7 +768,7 @@ internal class TransferEngine(
                             photosChanged = true
                             stableAt[p.handle] = now()
                             dirty = true
-                            return
+                            return null
                         }
                         throw IntegrityError(tr(R.string.error_object_unstable))
                     }
@@ -622,7 +786,7 @@ internal class TransferEngine(
                         }
                         if (opts.vibrate) imported()
                     }
-                    return
+                    return result
                 } catch (e: Exception) {
                     if (session.closed || e is CancellationException || e is TransportLost || e is SecurityException) throw e
                     if (e is NoSpace) {
@@ -631,11 +795,11 @@ internal class TransferEngine(
                         updateIssue()
                         hub.notice.value = e.detail
                         trace(e.detail)
-                        return
+                        return null
                     }
                     if (tryNo >= 3) {
                         fail(task, e.publicReason(), tryNo)
-                        return
+                        return null
                     }
                     trace(tr(R.string.trace_auto_retry, e.publicReason(), tryNo))
                     hub.progress.value = base.copy(stage = TransferStage.RETRY)
@@ -643,5 +807,6 @@ internal class TransferEngine(
                 }
             }
         } finally { hub.progress.value = null }
+        return null
     }
 }

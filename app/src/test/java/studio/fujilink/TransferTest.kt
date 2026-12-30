@@ -43,6 +43,21 @@ class TransferTest {
         assertEquals(Selection.MANUAL, saved.readerRule)
     }
 
+    @Test fun releaseOverridesManualFiltersAndSourceOptOutOnlyForThisConnection() {
+        val saved = Options(tetherRule = Selection.MANUAL, filter = Filter.JPEG, auto = false,
+            readBackSource = false, autoPreview = false)
+        for (photosOnly in listOf(true, false)) {
+            val options = saved.forSession(photosOnly, true)
+            assertTrue(options.readBackSource)
+            assertEquals(!photosOnly, options.useViewfinder)
+            assertEquals(photosOnly, options.autoPreview)
+            assertTrue(options.accepts(photo, true))
+            assertFalse(options.accepts(photo, false))
+        }
+        assertFalse(saved.readBackSource)
+        assertFalse(saved.auto)
+    }
+
     @Test fun photoPairsAndNonPhotos() {
         assertEquals(MediaKind.RAF, photo.kind())
         for (ext in listOf("JPG", "jpg", "JPEG", "Jpe")) assertEquals(MediaKind.JPEG, mediaKind("a.$ext"))

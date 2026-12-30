@@ -283,6 +283,151 @@ class ProtocolTest {
     private val camera = CameraInfo("", "X-T5", "", "", device.operations, emptySet(),
         listOf(Store(FUJI_LIVE, "", null, null, live = true)), usbMode = 5, isFuji = true)
 
+    private val stillDevice = device.copy(operations = device.operations + setOf(Op.HANDLES, Op.STORE_INFO, Op.PROP))
+    private fun ptpText(s: String) = byteArrayOf((s.length + 1).toByte()) + (s + "\u0000").toByteArray(Charsets.UTF_16LE)
+    private fun storeInfo(type: Int = 3, access: Int = 2, name: String = "Still") =
+        little(ByteArray(26)).putShort(type.toShort()).putShort(2).putShort(access.toShort()).array() + ptpText(name)
+    private val ram = PtpData(storeInfo()).store(FUJI_STILLS, true)
+    private val stillCamera = camera.copy(identity = "body", operations = stillDevice.operations,
+        stores = listOf(ram) + camera.stores)
+    private val still = RemotePhoto("body", FUJI_STILLS, 7, 0, "DSCF0001.jpg", 3240, 0, 0, 0x3801, 80, 60, 0)
+    private fun objectInfo(photo: RemotePhoto = still, protection: Int = 0, association: Int = 0) =
+        little(ByteArray(52)).apply {
+            putInt(photo.storage).putShort(photo.format.toShort()).putShort(protection.toShort()).putInt(photo.bytes.toInt())
+            position(26)
+            putInt(photo.width).putInt(photo.height).putInt(24).putInt(photo.parent).putShort(association.toShort())
+        }.array() + ptpText(photo.name) + ByteArray(3)
+
+    private fun Packets.dataset(op: Int, tx: Int, payload: ByteArray) {
+        received.addAll(listOf(header(2, op, tx, 12 + payload.size) + payload, ok(tx)))
+    }
+    private fun Packets.handles(tx: Int, vararg handles: Int) {
+        dataset(Op.HANDLES, tx, little(ByteArray(4 + handles.size * 4)).apply {
+            putInt(handles.size)
+            handles.forEach { putInt(it) }
+        }.array())
+    }
+    private fun Packets.preflight(tx: Int = 1, mode: Int = 5, store: ByteArray = storeInfo(),
+                                  handles: IntArray = intArrayOf(7), obj: ByteArray = objectInfo()) {
+        dataset(Op.PROP, tx, byteArrayOf(mode.toByte(), 0))
+        dataset(Op.STORE_INFO, tx + 1, store)
+        handles(tx + 2, *handles)
+        dataset(Op.INFO, tx + 3, obj)
+    }
+    private fun Packets.deletes() = sent.filter { little(it).getShort(6).toInt() == Op.DELETE }
+
+    @Test fun stillPermissionIsIndependentSingleSessionAndRequiresFixedRamAndExactXt5() {
+        val wire = Packets()
+        val consent = Consent(releaseStills = true)
+        val pipe = PtpPipe(wire, consent) {}
+        fun bind(p: PtpPipe = pipe, id: Int = XT5_TETHER_PID, d: DeviceDataset = stillDevice, c: CameraInfo = stillCamera) =
+            p.xt5StillRelease(id, d, c)
+        assertNotNull(bind())
+        assertNull(pipe.xt5Viewfinder(XT5_TETHER_PID, stillDevice, stillCamera))
+        for (other in listOf(consent, null, Consent(), Consent(monitor = true, previewCleanup = true)))
+            assertNull(bind(PtpPipe(wire, other) {}))
+        assertNull(bind(id = 0x1234))
+        assertNull(bind(d = stillDevice.copy(manufacturer = "other")))
+        assertNull(bind(d = stillDevice.copy(model = "X-T4")))
+        assertNull(bind(d = stillDevice.copy(properties = emptySet())))
+        for (op in listOf(Op.PROP, Op.INFO, Op.OBJECT, Op.HANDLES, Op.STORE_INFO, Op.DELETE))
+            assertNull(bind(d = stillDevice.copy(operations = stillDevice.operations - op)))
+        assertNull(bind(c = stillCamera.copy(usbMode = null)))
+        assertNull(bind(c = stillCamera.copy(isFuji = false)))
+        assertNull(bind(c = stillCamera.copy(stores = listOf(ram.copy(confirmedStillRam = false)))))
+        assertNull(bind(c = stillCamera.copy(stores = listOf(ram, Store(3, "Card", null, null)))))
+        assertTrue(wire.sent.isEmpty())
+    }
+
+    @Test fun stillReleaseChecksCurrentRamListAndObjectThenTargetsOneHandleWithoutPreview() {
+        for (p in listOf(still, still.copy(format = 0xb103, name = "DSCF0001.RAF"),
+            still.copy(format = 0x3812, name = "DSCF0001.HIF"))) {
+            val wire = Packets()
+            wire.received.add(ok(0))
+            wire.preflight(obj = objectInfo(p))
+            wire.received.addAll(listOf(ok(5), ok(6)))
+            val pipe = PtpPipe(wire, Consent(releaseStills = true)) {}
+            pipe.open()
+            val release = pipe.xt5StillRelease(XT5_TETHER_PID, stillDevice, stillCamera)!!
+            assertTrue(release.release(p) { true })
+            assertTrue(pipe.close())
+            assertFalse(release.release(p) { true })
+            assertEquals(listOf(Op.OPEN, Op.PROP, Op.STORE_INFO, Op.HANDLES, Op.INFO, Op.DELETE, Op.CLOSE),
+                wire.sent.map { little(it).getShort(6).toInt() })
+            assertEquals(Fuji.MODE, little(wire.sent[1]).getInt(12))
+            assertEquals(FUJI_STILLS, little(wire.sent[2]).getInt(12))
+            assertEquals(FUJI_STILLS, little(wire.sent[3]).getInt(12))
+            assertEquals("1400000001000b10050000000700000000000000", wire.deletes().single().asHex())
+        }
+    }
+
+    @Test fun unsafeOrStaleStillTargetsCannotReachDeleteEvenWithConsent() {
+        val wire = Packets()
+        wire.received.add(ok(0))
+        val pipe = PtpPipe(wire, Consent(releaseStills = true)) {}
+        pipe.open()
+        var info = stillCamera
+        val release = pipe.xt5StillRelease(XT5_TETHER_PID, stillDevice, stillCamera) { info }!!
+        for (p in listOf(still.copy(camera = "other"), still.copy(storage = 3), still.copy(storage = FUJI_LIVE),
+            still.copy(handle = FUJI_LIVE_HANDLE), still.copy(handle = -1), still.copy(handle = 0),
+            still.copy(format = 0x3001), still.copy(name = "a.MOV"), still.copy(name = "a.RAF"), still.copy(bytes = 0)))
+            assertFalse(release.release(p) { true })
+        info = stillCamera.copy(identity = "other")
+        assertFalse(release.release(still) { true })
+        assertEquals(1, wire.sent.size)
+        info = stillCamera
+        wire.preflight()
+        assertFalse(release.release(still) { wire.sent.size < 5 })
+        assertTrue(wire.deletes().isEmpty())
+    }
+
+    @Test fun releaseNeverTrustsCachedStorageOrUnverifiedObjectMetadata() {
+        val mixed = little(ByteArray(12)).putInt(2).putInt(FUJI_LIVE_HANDLE).putInt(7).array()
+        assertArrayEquals(intArrayOf(7), PtpData(mixed).stillHandles(allowLiveInScan = true))
+        assertThrows(LinkError::class.java) { PtpData(mixed).stillHandles() }
+        assertThrows(LinkError::class.java) { PtpData(mixed + 0.toByte()).stillHandles(allowLiveInScan = true) }
+        val invalid = listOf<Packets.() -> Unit>(
+            { preflight(mode = 6) }, { preflight(store = storeInfo(type = 4)) },
+            { preflight(store = storeInfo(type = 1)) }, { preflight(store = storeInfo(access = 1)) },
+            { preflight(store = storeInfo(name = "Live")) }, { preflight(store = storeInfo(name = "")) },
+            { preflight(handles = intArrayOf(8)) }, { preflight(handles = intArrayOf(7, 7)) },
+            { preflight(handles = intArrayOf(7, -1)) }, { preflight(handles = intArrayOf(7, FUJI_LIVE_HANDLE)) },
+            { preflight(obj = objectInfo(protection = 1)) }, { preflight(obj = objectInfo(association = 1)) },
+            { preflight(obj = objectInfo(still.copy(storage = 3))) },
+            { preflight(obj = objectInfo(still.copy(bytes = 123))) },
+            { preflight(obj = objectInfo(still.copy(name = "OTHER.jpg"))) },
+            { preflight(obj = objectInfo(still.copy(width = 98))) }, { preflight(obj = ByteArray(11)) })
+        for (setup in invalid) {
+            val wire = Packets()
+            wire.received.add(ok(0))
+            wire.setup()
+            val pipe = PtpPipe(wire, Consent(releaseStills = true)) {}
+            pipe.open()
+            val release = pipe.xt5StillRelease(XT5_TETHER_PID, stillDevice, stillCamera)!!
+            try { assertFalse(release.release(still) { true }) } catch (e: LinkError) { assertFalse(e is TransportLost) }
+            assertTrue(wire.deletes().isEmpty())
+        }
+    }
+
+    @Test fun busyReadMayRetryButRefusedOrLostStillReleaseIsNeverRepeated() {
+        for (response in listOf(0x2019, 0x200f, null)) {
+            val wire = Packets()
+            wire.received.addAll(listOf(ok(0), header(3, 0xa002, 1)))
+            wire.preflight(tx = 2)
+            if (response != null) wire.received.add(header(3, response, 6))
+            val pauses = mutableListOf<Long>()
+            val pipe = PtpPipe(wire, Consent(releaseStills = true), { pauses.add(it) }) {}
+            pipe.open()
+            val release = pipe.xt5StillRelease(XT5_TETHER_PID, stillDevice, stillCamera)!!
+            val error = assertThrows(LinkError::class.java) { release.release(still) { true } }
+            assertEquals(response == null, error is TransportLost)
+            assertFalse(release.release(still) { true })
+            assertEquals(listOf(80L), pauses)
+            assertEquals(1, wire.deletes().size)
+            assertEquals(7, wire.sent.size)
+        }
+    }
+
     private fun previewInfo(size: Int, storage: Int = FUJI_LIVE, format: Int = 0x3801, protection: Int = 0, tx: Int = 2) =
         header(2, Op.INFO, tx, 24) + little(ByteArray(12)).putInt(storage)
             .putShort(format.toShort()).putShort(protection.toShort()).putInt(size).array()
@@ -296,6 +441,112 @@ class ProtocolTest {
         received.addAll(listOf(info, ok(tx), header(2, Op.OBJECT, tx + 1, bytes.size + 12)))
         bytes.asList().chunked(512).forEach { received.add(it.toByteArray()) }
         received.add(ok(tx + 1))
+    }
+
+    @Test fun xt5ShutterStopRefusalsThenVerifiedStillReleaseAndLiveRestartUseSeparateTargets() {
+        val wire = Packets()
+        wire.received.addAll(listOf(ok(0), ok(1)))
+        wire.frame(2)
+        wire.received.add(ok(4))
+        wire.received.add(header(3, 0xa002, 5))
+        wire.handles(6, still.handle)
+        wire.preflight(tx = 7)
+        wire.received.addAll(listOf(ok(11), header(3, 0xa002, 12), ok(13)))
+        wire.frame(14)
+        wire.received.addAll(listOf(ok(16), ok(17), ok(18)))
+        val grant = Consent(monitor = true, previewCleanup = true, releaseStills = true)
+        val pipe = PtpPipe(wire, grant, pause = {}) {}
+        pipe.open()
+        val source = pipe.xt5Viewfinder(XT5_TETHER_PID, stillDevice, stillCamera)!!
+        val release = pipe.xt5StillRelease(XT5_TETHER_PID, stillDevice, stillCamera)!!
+        val frames = mutableListOf<LiveFeed>()
+        val monitor = LiveMonitor(source, frames::add) {}
+        assertTrue(monitor.tick(0, true, 0))
+        assertArrayEquals(jpeg, frames.last().jpeg)
+        assertFalse(release.release(still) { true })
+        monitor.suspendPreview(still)
+        assertNull(frames.last().jpeg)
+        assertEquals("10000000010018100500000001000080", wire.sent[5].asHex())
+        assertEquals("180000000100071006000000ffffffff0000000000000000", wire.sent[6].asHex())
+        assertTrue(release.release(still) { true })
+        assertEquals(FUJI_STILLS, little(wire.sent[9]).getInt(12))
+        monitor.afterCapture()
+        assertTrue(monitor.tick(1000, true, 0))
+        assertNull(frames.last().jpeg)
+        assertTrue(monitor.tick(1400, true, 0))
+        assertArrayEquals(jpeg, frames.last().jpeg)
+        assertTrue(pipe.close())
+        assertTrue(wire.received.isEmpty())
+        assertEquals(listOf(FUJI_LIVE_HANDLE, still.handle, FUJI_LIVE_HANDLE),
+            wire.deletes().map { little(it).getInt(12) })
+        assertTrue(wire.deletes().all { little(it).getInt(16) == 0 })
+    }
+
+    @Test fun shutterStopUsesLiveHandleWithoutGrantingEitherCleanupAndOrdinaryStopsKeepTransactionId() {
+        for (p in listOf(still, still.copy(storage = 3), still.copy(camera = "other"), still.copy(handle = -1))) {
+            val wire = Packets()
+            wire.received.addAll(listOf(ok(0), ok(1)))
+            wire.frame(2)
+            wire.received.addAll(listOf(ok(4), ok(5)))
+            val pipe = PtpPipe(wire, Consent(monitor = true)) {}
+            pipe.open()
+            val source = pipe.xt5Viewfinder(XT5_TETHER_PID, stillDevice, stillCamera)!!
+            assertArrayEquals(jpeg, source.read())
+            source.stopForCapture(p)
+            assertTrue(pipe.close())
+            assertEquals(if (p == still) FUJI_LIVE_HANDLE else 1, little(wire.sent[4]).getInt(12))
+            assertTrue(wire.deletes().isEmpty())
+        }
+    }
+
+    @Test fun a002WithoutExactCaptureOrWithLiveStillListedUsesStandardStopFallback() {
+        for (ids in listOf(intArrayOf(), intArrayOf(8), intArrayOf(7, FUJI_LIVE_HANDLE),
+            intArrayOf(7, 7), intArrayOf(7, 0), intArrayOf(7, -1), null)) {
+            val wire = Packets()
+            wire.received.addAll(listOf(ok(0), ok(1)))
+            wire.frame(2)
+            wire.received.add(header(3, 0xa002, 4))
+            if (ids == null) wire.received.add(header(3, 0x2019, 5)) else wire.handles(5, *ids)
+            wire.received.addAll(listOf(header(3, 0xa001, 6), ok(7), ok(8)))
+            val pipe = PtpPipe(wire, Consent(monitor = true)) {}
+            pipe.open()
+            val source = pipe.xt5Viewfinder(XT5_TETHER_PID, stillDevice, stillCamera)!!
+            source.read()
+            source.stopForCapture(still)
+            assertTrue(pipe.close())
+            val stops = wire.sent.filter { little(it).getShort(6).toInt() == 0x1018 }
+            assertEquals(listOf(FUJI_LIVE_HANDLE, 1, 0), stops.map { little(it).getInt(12) })
+            assertTrue(wire.deletes().isEmpty())
+        }
+    }
+
+    @Test fun repeatedBusyStopsRequireLiveAbsenceBeforeAnyStillReleaseAndDenialNeverFallsThrough() {
+        for (case in 0..2) {
+            val wire = Packets()
+            wire.received.addAll(listOf(ok(0), ok(1)))
+            wire.frame(2)
+            if (case == 0) {
+                wire.received.add(header(3, 0x200f, 4))
+            } else {
+                for (tx in 4..8) wire.received.add(header(3, 0xa001, tx))
+                if (case == 1) wire.handles(9, still.handle, FUJI_LIVE_HANDLE) else {
+                    wire.handles(9, still.handle)
+                    wire.preflight(tx = 10)
+                    wire.received.add(ok(14))
+                }
+            }
+            val pipe = PtpPipe(wire, Consent(monitor = true, releaseStills = true), pause = {}) {}
+            pipe.open()
+            val source = pipe.xt5Viewfinder(XT5_TETHER_PID, stillDevice, stillCamera)!!
+            val release = pipe.xt5StillRelease(XT5_TETHER_PID, stillDevice, stillCamera)!!
+            source.read()
+            if (case == 0) assertThrows(PtpRefused::class.java) { source.stopForCapture(still) }
+            else source.stopForCapture(still)
+            assertEquals(case == 2, release.release(still) { true })
+            assertEquals(if (case == 2) 1 else 0, wire.deletes().size)
+            assertTrue(wire.received.isEmpty())
+            if (case == 0) assertEquals(5, wire.sent.size)
+        }
     }
 
     @Test fun liveViewRequiresOptInExactIdentityModeStoreAndOperations() {
@@ -626,6 +877,38 @@ class ProtocolTest {
             assertFalse(monitor.tick(3100, true, 1))
             assertFalse(monitor.tick(3400, true, 1))
             assertEquals("denial $code", 5, reads)
+        }
+    }
+
+    @Test fun completedCaptureRecoversTemporaryFrameFailureWithBoundedWaitButNeverOverridesDenial() {
+        for (op in listOf(0x101c, Op.OBJECT, Op.INFO)) {
+            var failure: Int? = 0xa002
+            val frames = mutableListOf<LiveFeed>()
+            val monitor = LiveMonitor(object : LiveSource {
+                override fun read(): ByteArray {
+                    failure?.let { throw PtpRefused(op, it) }
+                    return byteArrayOf(7)
+                }
+                override fun stop() {}
+            }, frames::add) {}
+            assertTrue(monitor.tick(0, true, 0))
+            assertFalse(monitor.tick(2500, true, 0))
+            monitor.afterCapture()
+            assertTrue(monitor.tick(3000, true, 0))
+            assertTrue(monitor.tick(6000, true, 0))
+            failure = null
+            assertTrue(monitor.tick(6500, true, 0))
+            assertNotNull(frames.last().jpeg)
+            monitor.suspendPreview()
+            monitor.afterCapture()
+            failure = 0x2019
+            assertTrue(monitor.tick(7000, true, 0))
+            assertFalse(monitor.tick(13000, true, 0))
+            failure = 0x200f
+            assertFalse(monitor.tick(14000, true, 1))
+            failure = null
+            monitor.afterCapture()
+            assertFalse(monitor.tick(15000, true, 1))
         }
     }
 

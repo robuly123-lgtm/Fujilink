@@ -26,7 +26,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-internal data class Saved(val photo: Photo, val fresh: Boolean)
+// An old Room row (including a recovered journal or a content match) is never a release receipt.
+internal data class Saved(val photo: Photo, val fresh: Boolean, val verifiedCapture: RemotePhoto? = null)
 
 internal class PhotoStore(
     private val resolver: ContentResolver, private val dao: LibraryDao,
@@ -54,7 +55,18 @@ internal class PhotoStore(
         }
             ?: throw LinkError(tr(R.string.album_reread_failed))
 
-    // A record is never removed from the camera. This guard applies only to our own
+    // Before releasing a potentially unique RAM copy, re-open the *published* file.
+    fun verifiedPublished(saved: Saved, remote: RemotePhoto): Boolean {
+        val photo = saved.photo
+        if (!saved.fresh || saved.verifiedCapture != remote || photo.sourceCheck != SOURCE_VERIFIED ||
+            photo.original != remote.name || photo.bytes != remote.bytes) return false
+        val uri = photo.uri.toUri()
+        if (uri.authority != MediaStore.AUTHORITY ||
+            location(uri) != Location(remote.name, photo.directory, pending = false)) return false
+        return disk(uri, photo.bytes) == Digest(photo.bytes, photo.sha256)
+    }
+
+    // This guard applies only to our own
     // unpublished MediaStore allocations, including interrupted writes after process death.
     private fun discard(uri: Uri) {
         if (uri.authority == MediaStore.AUTHORITY && location(uri)?.pending == true) {
@@ -292,7 +304,7 @@ internal class PhotoStore(
                     finishVerified(journal, pending = true, reread = false)
                 }
                 logVerified()
-                Saved(photo, true)
+                Saved(photo, true, p.takeIf { volatile && sourceCheck == SOURCE_VERIFIED && source == fromCamera })
             }
         } catch (e: IntegrityError) {
             camera.disableReadAhead()

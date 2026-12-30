@@ -22,6 +22,8 @@ internal class DirectPort private constructor(
         private set
     override var viewfinder: LiveSource? = null
         private set
+    override var stillRelease: StillRelease? = null
+        private set
 
     companion object {
         fun open(manager: UsbManager, device: UsbDevice, mode: Mode, consent: Consent?,
@@ -67,7 +69,14 @@ internal class DirectPort private constructor(
                 (consent.cameraPriority && info.priority != 1))
                 throw ModeError(tr(R.string.usb_requested_setting_not_kept))
         }
-        if (xt5) viewfinder = pipe.xt5Viewfinder(device.productId, data, info) { info }
+        if (xt5) {
+            viewfinder = pipe.xt5Viewfinder(device.productId, data, info) { info }
+            stillRelease = pipe.xt5StillRelease(device.productId, data, info) { info }?.let { guarded ->
+                StillRelease { photo, active ->
+                    guarded.release(photo, active).also { refreshSlots = true }
+                }
+            }
+        }
     }
 
     private fun requestOne(code: Int, allowed: Set<Int>) {
@@ -135,11 +144,19 @@ internal class DirectPort private constructor(
 
     override fun handles(): IntArray {
         val result = linkedSetOf<Int>()
-        fun list(id: Int) = PtpData(pipe.data(Op.HANDLES, id, 0, 0)).ids()
+        fun list(id: Int): IntArray {
+            val dataset = PtpData(pipe.data(Op.HANDLES, id, 0, 0))
+            // Some bodies also report the Live handle during a catalog scan. Filter exactly
+            // that reserved handle here. The final pre-deletion list is always strict.
+            return if (stillRelease != null && id == FUJI_STILLS)
+                dataset.stillHandles(allowLiveInScan = viewfinder != null) else dataset.ids()
+        }
         try {
             for (store in info.readableStores()) result.addAll(list(store.id).asList())
         } catch (e: PtpRefused) {
-            if (e.response == 0x2019) throw e
+            if (e.response == 0x2019 || (stillRelease != null && e.response in listOf(0xa001, 0xa002))) throw e
+            // The import fallback has no store-scoped baseline and cannot grant release.
+            stillRelease = null
             result.addAll(list(-1).asList())
         }
         val tethered = info.looksTethered()

@@ -183,7 +183,7 @@ import studio.fujilink.preview.PhotoDecoder
     val progress by vm.progress.collectAsStateWithLifecycle()
     val paused by vm.paused.collectAsStateWithLifecycle()
     val saved by vm.settings.collectAsStateWithLifecycle()
-    val opts = saved.forSession(link.photosOnly && link.connected)
+    val opts = saved.forSession(link.photosOnly && link.connected, link.verifiedTransfer && link.connected)
     Column(Modifier.fillMaxSize()) {
         if (tasks.isEmpty() && photos.isEmpty()) {
             Empty(Icons.Outlined.SwapVert, stringResource(R.string.queue_empty_title),

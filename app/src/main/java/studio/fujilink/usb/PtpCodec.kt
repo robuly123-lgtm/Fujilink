@@ -64,7 +64,7 @@ internal object Op {
     const val PROP = 0x1015
     const val SET_PROP = 0x1016
     const val PARTIAL = 0x101b
-    /** Only reachable through the validated X-T5 live preview cleanup path. */
+    /** Separate, scoped X-T5 permissions for Live frames and verified Still RAM captures. */
     const val DELETE = 0x100b
     val readable = setOf(DEVICE, STORES, STORE_INFO, HANDLES, INFO, OBJECT, THUMB, PROP_DESC, PROP)
 }
@@ -124,6 +124,13 @@ internal class PtpData(data: ByteArray) {
         return n
     }
     fun ids() = IntArray(count(4)) { i32() }
+    fun stillHandles(allowLiveInScan: Boolean = false): IntArray {
+        val ids = ids()
+        if (b.hasRemaining() || ids.any { it <= 0 && !(allowLiveInScan && it == FUJI_LIVE_HANDLE) } ||
+            ids.toSet().size != ids.size)
+            throw LinkError(tr(R.string.still_identity_unknown))
+        return if (allowLiveInScan && FUJI_LIVE_HANDLE in ids) ids.filter { it != FUJI_LIVE_HANDLE }.toIntArray() else ids
+    }
     private fun codes() = buildSet { repeat(count(2)) { add(u16()) } }
 
     fun device(): DeviceDataset {
@@ -139,7 +146,8 @@ internal class PtpData(data: ByteArray) {
 
     fun store(id: Int, fuji: Boolean): Store {
         val type = u16()
-        u16(); u16()
+        u16()
+        val access = u16()
         val max = capacity()
         val free = capacity()
         i32()
@@ -148,13 +156,15 @@ internal class PtpData(data: ByteArray) {
             id, name, free, max,
             volatile = fuji && id == FUJI_STILLS && (type == 3 || name.equals("Still", true)),
             live = fuji && id == FUJI_LIVE && (type == 3 || name.equals("Live", true)),
+            confirmedStillRam = fuji && id == FUJI_STILLS && type == 3 && (access == 0 || access == 2) &&
+                name.equals("Still", true),
         )
     }
 
-    fun photo(camera: String, handle: Int): RemotePhoto {
+    fun photo(camera: String, handle: Int, requireUnprotected: Boolean = false): RemotePhoto {
         val storage = i32()
         val format = u16()
-        u16()
+        val protection = u16()
         val size = u32()
         u16()
         val thumb = u32()
@@ -163,7 +173,10 @@ internal class PtpData(data: ByteArray) {
         val height = i32()
         i32()
         val parent = i32()
-        u16(); i32(); i32()
+        val association = u16()
+        i32(); i32()
+        if (requireUnprotected && (protection != 0 || association != 0))
+            throw LinkError(tr(R.string.still_identity_unknown))
         val name = string()
         val created = if (b.hasRemaining()) ptpDate(string()) else 0L
         val modified = if (b.hasRemaining()) ptpDate(string()) else 0L

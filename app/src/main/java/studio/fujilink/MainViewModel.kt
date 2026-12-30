@@ -57,9 +57,10 @@ internal class MainViewModel(application: Application) : AndroidViewModel(applic
     fun connect() = hub.discover(true)
     fun disconnect() = hub.stop()
     fun mode(mode: Mode) = hub.changeMode(mode)
-    fun confirm(mirror: Boolean, priority: Boolean, monitor: Boolean, previewCleanup: Boolean = false) {
+    fun confirm(mirror: Boolean, priority: Boolean, monitor: Boolean, previewCleanup: Boolean = false,
+                releaseStills: Boolean = false) {
         val live = monitor && app.prefs.state.value.useViewfinder
-        hub.confirm(Consent(mirror, priority, live, live && previewCleanup))
+        hub.confirm(Consent(mirror, priority, live, live && previewCleanup, releaseStills))
     }
     fun edit(block: (Options) -> Options) = app.prefs.edit(block)
     fun pause() = hub.togglePause()

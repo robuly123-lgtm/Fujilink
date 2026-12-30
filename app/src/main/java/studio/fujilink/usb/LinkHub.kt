@@ -36,6 +36,7 @@ internal sealed interface Command {
 
 internal open class SessionQueue(
     val deviceName: String, val mode: Mode, val monitorRequested: Boolean = false,
+    val releaseRequested: Boolean = false,
 ) {
     // Keep the same launch across transport retries, even if the USB name is reused.
     val monitorSession = if (mode == Mode.TETHER) System.nanoTime() else null
@@ -43,6 +44,8 @@ internal open class SessionQueue(
     // Only handles awaiting classification survive a transport reopen, never a new connection.
     val pendingCaptures = mutableSetOf<Int>()
     var pendingCamera: String? = null
+    // Keep transfer rules on a same-body retry. Release permission stays on the original port.
+    var verifiedCamera: String? = null
     val commands = Channel<Command>(Channel.UNLIMITED)
     val thumbs = Channel<ThumbRequest>(64)
     @Volatile var closed = false
@@ -67,7 +70,7 @@ internal open class SessionQueue(
 }
 
 internal class Connection(val usb: UsbDevice, mode: Mode, val consent: Consent?) :
-    SessionQueue(usb.deviceName, mode, consent?.monitor == true) {
+    SessionQueue(usb.deviceName, mode, consent?.monitor == true, consent?.releaseStills == true) {
     var detachedReason: String? = null
 }
 

@@ -21,7 +21,8 @@
     <string name="settings_compatible_ptp_detail">Enable after disconnecting if reads fail. Uses synchronous PTP and disables X-T5 reread prefetch.</string>
     <string name="settings_section_help">Help</string>
     <string name="settings_usb_diagnostics">USB diagnostics</string>
-    <string name="settings_footer">Fujilink 1.3.0  ·  Local storage only  ·  No network permission</string>
+    <string name="verified_transfer_rules">This session transfers all supported new shots automatically and requires a camera reread. Other preferences are preserved.</string>
+    <string name="settings_footer">Fujilink 1.4.0  ·  Local storage only  ·  No network permission</string>
     <string name="settings_folder_title">Save folder</string>
     <string name="settings_folder_help">A subfolder under Pictures, grouped automatically by capture date.</string>
     <string name="settings_relative_folder">Relative folder</string>
@@ -43,7 +44,7 @@
     <string name="guide_step3_body">Select USB TETHER SHOOTING AUTO on the camera. Avoid FIXED. Turn off the camera, connect the cable, then turn it on. Choose Shoot &amp; transfer or Live monitor in Fujilink, allow USB access and review the card warning.\n\nFor existing photos select USB CARD READER on the camera, connect while it is on and choose Card import at startup. This can prevent shooting.</string>
     <string name="guide_warning">Tethered capture may not write to the card. Test first and check both phone originals and the SD card. X-T5 tethered capture still needs real-camera verification.</string>
     <string name="guide_step4_title">View the image</string>
-    <string name="guide_step4_body">Shoot &amp; transfer: wait for the shutter prompt. Each verified original fills the screen. Tap Fit photo to see the whole frame. Pinch or double-tap for 100%. Tap to inspect a photo; exit to follow new shots. See aperture, shutter, ISO and film simulation below.\n\nLive monitor: read-only by default. Continuous refresh needs separate preview cleanup consent each time. If live view fails, verify your files and disconnect safely. Tap the mode at top left to switch.</string>
+    <string name="guide_step4_body">X-T5: optionally authorize auto-release on each connection. It deletes only new RAM copies after phone and camera rereads match. The phone may hold the only copy. Existing shots stay in RAM. Check that buffer space returns after a test shot.\n\nShoot &amp; transfer: wait for the shutter prompt. Each verified original fills the screen. Tap Fit photo to see the whole frame. Pinch or double-tap for 100%. Tap to inspect a photo; exit to follow new shots. See aperture, shutter, ISO and film simulation below.\n\nLive monitor: continuous refresh also needs separate preview cleanup consent. If live view fails, verify your files and disconnect safely before switching modes.</string>
     <string name="guide_step5_title">Disconnect safely</string>
     <string name="guide_step5_body">Stop shooting and wait for all originals to finish verification. Tap the connection status in the controls, then Disconnect. Wait for \"Session closed\", confirm the camera has left tethered mode, turn off the camera, and only then unplug. Unplugging directly can prevent the camera from powering off.</string>
     <string name="diagnostics_usb_device">USB device</string>

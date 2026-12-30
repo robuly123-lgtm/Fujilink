@@ -16,6 +16,7 @@ import java.util.concurrent.TimeoutException
 internal interface CameraPort : Closeable {
     val info: CameraInfo
     val viewfinder: LiveSource? get() = null
+    val stillRelease: StillRelease? get() = null
     fun refresh(): CameraInfo
     fun handles(): IntArray
     fun inspect(handle: Int): RemotePhoto?
@@ -27,11 +28,17 @@ internal interface CameraPort : Closeable {
     fun bufferChanged(): Boolean = false
 }
 
+/** The USB owner calls this only after publication and complete, matching reads of this capture. */
+internal fun interface StillRelease {
+    fun release(photo: RemotePhoto, active: () -> Boolean): Boolean
+}
+
 /** Only the first PTP session can use these choices, even if the same cable stays connected. */
 internal class Consent(
     val mirror: Boolean = false, val cameraPriority: Boolean = false, val monitor: Boolean = false,
     /** User allowed removing only the transient X-T5 live preview object after each frame. */
     val previewCleanup: Boolean = false,
+    val releaseStills: Boolean = false,
 ) {
     private var claimed = false
     @Synchronized fun claim(): Consent? {

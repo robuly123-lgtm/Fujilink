@@ -7,12 +7,14 @@ Fujilink 是独立开发的 Android 应用，**不是 `petabyt/libfuji` 的 fork
 |上游项目 / 资料|仓库标注的许可证|本项目参考的内容|
 |---|---|---|
 | [petabyt/libfuji](https://github.com/petabyt/libfuji) | MIT | 富士相机 USB 模式值 `D16E` 等公开协议记录 |
-| [gphoto/libgphoto2](https://github.com/gphoto/libgphoto2) | LGPL-2.1 | 富士 PTP 属性、事件、取景流程、`DeleteObject` 参数和 X-T5 公开能力记录 |
+| [gphoto/libgphoto2](https://github.com/gphoto/libgphoto2) | LGPL-2.1 | 富士 PTP 属性、事件、取景流程、`DeleteObject` 参数和 X-T5 公开能力记录；eirikmik 的 [#1356 复现](https://github.com/gphoto/libgphoto2/issues/1356) 与 [#1363 试验](https://github.com/gphoto/libgphoto2/pull/1363) |
 | [openfugaku/openfugaku-tools](https://github.com/openfugaku/openfugaku-tools) | GPL-2.0 | 富士联机属性、SD 卡记录值、X-T5 社区问题记录 |
 | [mikefsq/ptp](https://github.com/mikefsq/ptp) | MIT | 社区富士 PTP 操作记录 |
 | [Phil Harvey / ExifTool](https://github.com/exiftool/exiftool/blob/master/lib/Image/ExifTool/FujiFilm.pm) | `FujiFilm.pm` 声明按 Perl 本身的条款分发 | 富士 MakerNote 标签含义与名称对照 |
 | [Android AOSP](https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/media/mtp/) | Apache-2.0（Android 开源项目，以上游文件为准） | 平台 `MtpDevice` 公共 API 与公开行为文档 |
 | [Gradle](https://github.com/gradle/gradle) | Apache-2.0 | 生成的 Gradle Wrapper 启动脚本与 `gradle/wrapper/gradle-wrapper.jar`，仅作为构建工具 |
+
+兼容性对照：XPilot 4.1.1 的富士 USB 取景停止参数和拍后目录检查。未取得其代码或资源的再分发许可；本项目独立实现协议行为，不包含其应用包、代码或资源。
 
 此外参考了 [FUJIFILM X-T5 在线手册](https://fujifilm-dsc.com/zhs/manual/x-t5/) 和 [X-T5 4.32 USB 属性记录](https://gist.github.com/Panolix/218aae667edb62c8e0d936d0c423eb92) 等公开说明。FUJIFILM、X-T5 及相关名称为其权利人的商标；本项目与富士胶片公司无隶属关系，也未获其官方认证。
 
@@ -27,12 +29,14 @@ Fujilink is an independently developed Android app and **is not a fork of `petab
 |Upstream project / reference|License reported upstream|Used here as reference for|
 |---|---|---|
 | [petabyt/libfuji](https://github.com/petabyt/libfuji) | MIT | Public Fujifilm USB mode values such as `D16E` |
-| [gphoto/libgphoto2](https://github.com/gphoto/libgphoto2) | LGPL-2.1 | Fujifilm PTP properties/events, live-view flow, `DeleteObject` arguments and public X-T5 capability records |
+| [gphoto/libgphoto2](https://github.com/gphoto/libgphoto2) | LGPL-2.1 | Fujifilm PTP properties/events, live-view flow, `DeleteObject` arguments and X-T5 capability records; eirikmik’s [issue #1356](https://github.com/gphoto/libgphoto2/issues/1356) and [experiments in PR #1363](https://github.com/gphoto/libgphoto2/pull/1363) |
 | [openfugaku/openfugaku-tools](https://github.com/openfugaku/openfugaku-tools) | GPL-2.0 | Fujifilm tether properties, SD recording values and community X-T5 issue records |
 | [mikefsq/ptp](https://github.com/mikefsq/ptp) | MIT | Community Fujifilm PTP operation notes |
 | [Phil Harvey / ExifTool](https://github.com/exiftool/exiftool/blob/master/lib/Image/ExifTool/FujiFilm.pm) | `FujiFilm.pm`: same terms as Perl itself | Fujifilm MakerNote tag meanings and names |
 | [Android AOSP](https://android.googlesource.com/platform/frameworks/av/+/refs/heads/main/media/mtp/) | Apache-2.0 (Android Open Source Project; see upstream files) | Public `MtpDevice` APIs and documented behavior |
 | [Gradle](https://github.com/gradle/gradle) | Apache-2.0 | Generated Gradle Wrapper scripts and `gradle/wrapper/gradle-wrapper.jar`, used only for building |
+
+Compatibility reference: XPilot 4.1.1, for the Fujifilm USB live-view stop parameter and post-shutter catalog check. No redistribution rights are assumed. Fujilink implements the protocol independently and includes no XPilot package, code or assets.
 
 Public references also include the [FUJIFILM X-T5 online manual](https://fujifilm-dsc.com/zhs/manual/x-t5/) and the [X-T5 4.32 USB property record](https://gist.github.com/Panolix/218aae667edb62c8e0d936d0c423eb92). FUJIFILM, X-T5 and related marks belong to their owners; this project is not affiliated with or certified by FUJIFILM.
 

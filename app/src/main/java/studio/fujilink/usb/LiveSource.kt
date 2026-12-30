@@ -2,6 +2,7 @@ package studio.fujilink.usb
 
 import studio.fujilink.R
 import studio.fujilink.core.LinkError
+import studio.fujilink.core.RemotePhoto
 import studio.fujilink.core.TransportLost
 import studio.fujilink.core.tr
 
@@ -13,6 +14,7 @@ internal interface LiveSource {
     val previewCleanupActive: Boolean get() = false
     fun read(): ByteArray?
     fun stop()
+    fun stopForCapture(photo: RemotePhoto) = stop()
 }
 
 internal data class LiveFeed(
@@ -26,17 +28,21 @@ internal class LiveMonitor(
 ) {
     private var running = false
     private var failed = false
+    private var recoverable = false
+    private var resuming = false
     private var unresolved = false
     private var retry = 0
     private var deadline = 0L
     private var next = 0L
     private var previous: ByteArray? = null
 
-    private fun stop() {
+    private fun stop(capture: RemotePhoto? = null) {
         previous = null
         if (!running) return
         running = false
-        try { source?.stop() } catch (e: PtpRefused) {
+        try {
+            if (capture == null) source?.stop() else source?.stopForCapture(capture)
+        } catch (e: PtpRefused) {
             failed = true
             unresolved = true
             trace(e.detail)
@@ -44,19 +50,31 @@ internal class LiveMonitor(
         }
     }
 
-    private fun problem(reason: String) {
+    private fun problem(reason: String, temporary: Boolean = false) {
         failed = true
+        recoverable = temporary
+        resuming = false
         trace(reason)
         publish(LiveFeed(issue = reason))
         stop()
     }
 
+    // The shutter can interrupt a frame *before* its ObjectAdded reaches the USB owner.
+    // A completed still transfer gives that temporary failure one fresh start window.
+    fun afterCapture() {
+        if (source == null || unresolved || running || (failed && !recoverable)) return
+        failed = false
+        recoverable = false
+        resuming = true
+        trace(tr(R.string.trace_live_resuming))
+    }
+
     // Called before a file transfer or on leaving the monitor. A stale frame must never
     // be displayed as a live image during a long download.
-    fun suspendPreview() {
+    fun suspendPreview(capture: RemotePhoto? = null) {
         if (running) {
             publish(LiveFeed())
-            stop()
+            stop(capture)
         }
     }
 
@@ -65,6 +83,8 @@ internal class LiveMonitor(
         if (retryRequested) {
             retry = attempt
             failed = false
+            recoverable = false
+            resuming = false
         }
         if (unresolved) {
             // User retry first confirms the previous stop. No new capture is started
@@ -89,7 +109,7 @@ internal class LiveMonitor(
         if (failed) return false
         if (!running) {
             running = true
-            deadline = now + 2500
+            deadline = now + if (resuming) 6000 else 2500
             next = now
             publish(LiveFeed())
         }
@@ -99,6 +119,7 @@ internal class LiveMonitor(
             val frame = source.read()
             val fresh = frame != null && (source.newObjectPerRead || !frame.contentEquals(previous))
             if (fresh) {
+                resuming = false
                 previous = frame
                 deadline = now + 2500
                 publish(LiveFeed(frame, now))
@@ -107,7 +128,7 @@ internal class LiveMonitor(
                     previous == null -> R.string.live_no_frame
                     source.previewCleanupActive -> R.string.live_stale_cleared
                     else -> R.string.live_stale_readonly
-                }))
+                }), temporary = true)
             }
         } catch (e: TransportLost) {
             throw e
@@ -115,12 +136,13 @@ internal class LiveMonitor(
             // The body may still be processing the shot or showing image review when
             // OpenCapture resumes. Yield to still events between short retries; stop
             // retrying at the existing deadline and never retry access denials.
-            if (e is PtpRefused && e.operation == 0x101c &&
-                e.response in listOf(0x2019, 0xa001, 0xa002) && now < deadline) {
-                next = minOf(deadline, now + 250)
+            val temporary = e is PtpRefused && e.operation in listOf(0x101c, Op.INFO, Op.OBJECT) &&
+                e.response in listOf(0x2019, 0xa001, 0xa002)
+            if (temporary && now < deadline) {
+                next = minOf(deadline, now + if (resuming) 400 else 250)
                 return true
             }
-            problem(tr(R.string.live_unavailable_prefix, e.detail))
+            problem(tr(R.string.live_unavailable_prefix, e.detail), temporary)
         }
         return running
     }

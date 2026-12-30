@@ -220,8 +220,7 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
             Box(Modifier.size(6.dp).background(Green, CircleShape))
             Text(stringResource(R.string.live_view), Modifier.padding(start = 6.dp), fontSize = 12.sp, lineHeight = 16.sp)
         }
-        val warning = camera != null && (camera.mediaRecord != 1 || camera.priority == 2 ||
-            (camera.bufferFree ?: Int.MAX_VALUE) <= 2)
+        val warning = tether && camera != null
         if (warning || link.transferIssue != null || paused || manual) {
             Column(Modifier.align(Alignment.BottomCenter).padding(8.dp).background(Color.Black.copy(.75f), ButtonShape)
                 .padding(horizontal = 12.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -400,11 +399,14 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun CameraWarning(camera: CameraInfo, viewer: Boolean = false) {
     val buffer = when {
         camera.bufferFree == 0 -> stringResource(if (viewer) R.string.viewer_buffer_full else R.string.monitor_buffer_full)
         camera.bufferFree != null && camera.bufferFree <= 2 ->
             stringResource(if (viewer) R.string.viewer_buffer_low else R.string.monitor_buffer_low, camera.bufferFree)
+        camera.releaseStills -> stringResource(R.string.still_active, camera.bufferFree?.toString() ?: "—")
+        camera.looksTethered() && camera.bufferFree != null -> stringResource(R.string.still_inactive, camera.bufferFree)
         else -> null
     }
     val warning = when {
@@ -414,9 +416,12 @@ private data class DisplayFrame(val at: Long = 0, val bitmap: Bitmap? = null)
         camera.mediaRecord == 1 -> stringResource(R.string.monitor_media_raw_jpeg)
         else -> stringResource(R.string.monitor_media_unknown)
     }
-    Text(listOfNotNull(buffer, warning).joinToString(" · ") +
-        if (camera.priority == 2) stringResource(R.string.monitor_priority_usb) else "",
-        color = Amber, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+        Text(warning + if (camera.priority == 2) stringResource(R.string.monitor_priority_usb) else "",
+            color = Amber, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+        if (buffer != null) Text(buffer, color = if (camera.releaseStills && (camera.bufferFree ?: 0) > 2) Green else Amber,
+            fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+    }
 }
 
 @Composable internal fun MonitorStatus(

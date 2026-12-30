@@ -60,8 +60,9 @@ import studio.fujilink.core.*
             }
             Section(stringResource(R.string.settings_section_transfer, stringResource(opts.mode.titleRes)))
             PanelBox {
-                if (instant) {
-                    Text(stringResource(R.string.instant_transfer_rules), Modifier.padding(16.dp),
+                if (instant || link.verifiedTransfer) {
+                    Text(stringResource(if (link.verifiedTransfer) R.string.verified_transfer_rules
+                        else R.string.instant_transfer_rules), Modifier.padding(16.dp),
                         color = Green, fontSize = 13.sp, lineHeight = 18.sp)
                 } else {
                     Item(stringResource(R.string.settings_import_range), stringResource(opts.rule.titleRes)) { editing = "range" }
@@ -85,6 +86,7 @@ import studio.fujilink.core.*
             Section(stringResource(R.string.settings_section_integrity))
             PanelBox {
                 SwitchRow(stringResource(R.string.settings_readback_source), opts.readBackSource,
+                    enabled = !link.verifiedTransfer,
                     detail = stringResource(R.string.settings_readback_source_detail)) { b ->
                     vm.edit { it.copy(readBackSource = b) }
                 }

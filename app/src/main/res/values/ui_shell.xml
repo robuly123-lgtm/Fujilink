@@ -26,11 +26,13 @@
     <string name="disconnect_tether_message">请先停止拍摄，核对已保存的原图。断开后机身缓存可能丢失。等应用提示会话已关闭，再关相机、拔线。直接拔线可能使相机无法关机。</string>
     <string name="disconnect_reader_message">应用会等待当前文件处理结束，保留未完成的队列。等会话关闭后再关相机、拔线。</string>
     <string name="risk_title">联机可能不写卡</string>
-    <string name="risk_body">机身请选择 USB TETHER 自动拍摄（AUTO），勿用固定模式。照片仅存于缓存时，断线、关机或缓存满会丢片。</string>
-    <string name="risk_default_readonly">实时监看：默认只读取景。传原图时暂停取景，完成后尝试恢复。如机身拒绝，可安全断开后改选「即拍即传」。</string>
-    <string name="risk_viewfinder_off">即拍即传：不请求取景。自动接收连接后新拍的所有支持格式，校验后全屏显示。此次不受旧的手动、格式和预览设置限制。先试拍并核对存储卡。</string>
+    <string name="risk_body">请选择 USB TETHER 自动拍摄（AUTO），先试拍验卡。断线、关机可能丢片，释放缓存后手机可能是唯一副本。</string>
+    <string name="risk_default_readonly">实时监看：传原图时暂停取景。X-T5 连续拍摄和拍后恢复取景建议同时勾选下方两项。</string>
+    <string name="risk_viewfinder_off">即拍即传：不请求取景。自动接收新拍的所有支持格式，校验后全屏显示。</string>
+    <string name="risk_release_stills">本次校验后自动释放联机缓存（X-T5）</string>
+    <string name="risk_release_note">自动传新拍的全部支持格式。手机保存、落盘及相机复读一致后，逐张删除机身内存副本。保留旧照片和 SD 卡。未勾选时缓存可能拍满，取景可能停住。</string>
     <string name="risk_preview_cleanup">连续取景：允许清除本次临时预览</string>
-    <string name="risk_preview_cleanup_note">仅清除 X-T5 取景区的 0x80000001，不删除原图。未勾选时部分机身只返回首帧。</string>
+    <string name="risk_preview_cleanup_note">此项只清除取景小图，未勾选时部分机身只返回首帧。</string>
     <string name="risk_options_collapse">收起 X-T5 选项</string>
     <string name="risk_options_expand">X-T5 取景与写卡选项</string>
     <string name="risk_request_live">请求实时取景</string>

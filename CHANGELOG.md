@@ -1,5 +1,23 @@
 # Changelog / 更新日志
 
+## 1.4.0 — 2026-12-30
+
+### 中文
+
+- 新增 X-T5 **本次校验后自动释放联机缓存**，即拍即传和实时监看均可逐次勾选，默认关闭。启用后自动收取新拍的全部支持格式，强制复读相机原图，不改变原有写卡设置。
+- 对本次新增的照片，手机完成同步落盘、双重复读、发布、入库并重新核对已发布文件后，复查机身存储区和对象，只请求删除匹配的内置 Still RAM 副本。保留 SD 卡、旧照片、未核验和身份不明的对象。**未写卡时手机可能是唯一副本。** 通信重开须重新授权。
+- 每次释放后立即重查目录和可用缓存，处理 RAW + JPEG 编号复用。原图优先，拍后取景遇暂时拒绝时有限等待并尝试恢复。连续取景的小图清理仍需独立勾选。增加缓存状态和脱敏诊断。
+- 改进 X-T5 拍后停止取景的处理。收到 `A002` 时复核取景对象和新照片，区分正常拍摄完成与设备重置。不能确认内存类型时仍接收新原图，保留机身副本并提示。
+- 实机仍需验证。先用非重要照片试拍，核对手机与实卡原件、观察缓存是否回升。低缓存或异常时停拍，等校验完成，在应用内安全断开。确认机身退出联机再关机拔线。
+
+### English
+
+- **Auto-release verified captures** is an optional, per-connection X-T5 setting in both Shoot & transfer and Live monitor. It defaults to off. Enabling it transfers all supported new shots and requires a camera reread. It leaves the camera’s recording settings unchanged.
+- After syncing, verifying both rereads, publishing, indexing and rechecking the phone file, Fujilink checks storage and object identity again. It requests deletion of only the matching new copy in internal Still RAM. It excludes SD cards, existing photos and unverified or ambiguous objects. **The phone may hold the only copy if the camera did not write to the card.** Reopening the connection revokes permission.
+- Rescan the catalog and buffer after each release, including when RAW + JPEG files reuse a handle. Give originals priority and allow a bounded live-view restart after temporary refusals. Continuous preview cleanup needs separate permission. Added buffer status and redacted diagnostics.
+- Check for a shutter interruption on X-T5 when stopping live view returns `A002`. Distinguish capture completion from a device reset. If RAM cannot be confirmed, still receive new originals and warn that the camera copies remain.
+- Real-camera validation is pending. Test with disposable photos, check originals on both phone and SD card and watch for free slots to return. Stop on low space or errors, wait for verification and disconnect in the app. Confirm the camera has left tethered mode before power-off and unplugging.
+
 ## 1.3.0 — 2026-12-30
 
 ### 中文

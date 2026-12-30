@@ -47,7 +47,8 @@ private enum class Tab(@StringRes val titleRes: Int) {
             return@MaterialTheme
         }
         val saved by vm.settings.collectAsStateWithLifecycle()
-        val settings = saved.forSession(link.photosOnly && (link.connected || link.busy))
+        val settings = saved.forSession(link.photosOnly && (link.connected || link.busy),
+            link.verifiedTransfer && link.connected)
         val newest by vm.newest.collectAsStateWithLifecycle()
         val count by vm.count.collectAsStateWithLifecycle()
         val latest by vm.latest.collectAsStateWithLifecycle()
@@ -281,6 +282,7 @@ private enum class Tab(@StringRes val titleRes: Int) {
     var advanced by remember { mutableStateOf(false) }
     var monitor by remember(useViewfinder) { mutableStateOf(useViewfinder) }
     var previewCleanup by remember { mutableStateOf(false) }
+    var releaseStills by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = vm::disconnect, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.padding(horizontal = 18.dp, vertical = 8.dp).widthIn(max = 640.dp).fillMaxWidth(),
             color = Panel, shape = CardShape) {
@@ -294,6 +296,8 @@ private enum class Tab(@StringRes val titleRes: Int) {
                         color = White, fontSize = 15.sp, lineHeight = 21.sp)
                     Text(stringResource(if (monitor) R.string.risk_default_readonly else R.string.risk_viewfinder_off),
                         Modifier.padding(top = 6.dp), color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+                    CheckLine(stringResource(R.string.risk_release_stills), releaseStills) { releaseStills = it; agreed = false }
+                    Text(stringResource(R.string.risk_release_note), color = Amber, fontSize = 12.sp, lineHeight = 17.sp)
                     if (monitor) {
                         CheckLine(stringResource(R.string.risk_preview_cleanup), previewCleanup) { previewCleanup = it; agreed = false }
                         Text(stringResource(R.string.risk_preview_cleanup_note),
@@ -314,7 +318,7 @@ private enum class Tab(@StringRes val titleRes: Int) {
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TextButton(vm::disconnect) { Text(stringResource(R.string.action_cancel)) }
-                    Button({ vm.confirm(mirror, priority, monitor, previewCleanup) }, enabled = (!mirror && !priority) || agreed,
+                    Button({ vm.confirm(mirror, priority, monitor, previewCleanup, releaseStills) }, enabled = (!mirror && !priority) || agreed,
                         shape = ButtonShape, colors = ButtonDefaults.buttonColors(containerColor = White, contentColor = Ink)) {
                         Text(stringResource(when {
                             mirror || priority -> R.string.risk_apply_connect

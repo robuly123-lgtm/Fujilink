@@ -26,11 +26,13 @@
     <string name="disconnect_tether_message">Stop shooting first and check saved originals. Camera buffer contents may be lost on disconnect. Wait until the app reports the session closed before turning off the camera and unplugging. Unplugging directly can prevent the camera from powering off.</string>
     <string name="disconnect_reader_message">The app will finish the current file and keep unfinished items in the queue. Wait until the session closes before turning off the camera and unplugging.</string>
     <string name="risk_title">Tethered capture may not save to card</string>
-    <string name="risk_body">Set the camera to USB TETHER SHOOTING AUTO, not FIXED. Photos kept only in the buffer can be lost on disconnect, power-off or when the buffer fills.</string>
-    <string name="risk_default_readonly">Live monitor starts read-only and tries to resume after each transfer. If the camera refuses, disconnect safely and choose Shoot &amp; transfer.</string>
-    <string name="risk_viewfinder_off">Shoot &amp; transfer: no live view. All supported new originals transfer automatically and appear full screen after verification. This session overrides manual, format and preview preferences. Test and check the card.</string>
+    <string name="risk_body">Use USB TETHER SHOOTING AUTO and check the card. Disconnecting or powering off can lose shots. After buffer release the phone may hold the only copy.</string>
+    <string name="risk_default_readonly">Live monitor pauses for originals. For continuous shooting and live view after a shot on X-T5, select both options below.</string>
+    <string name="risk_viewfinder_off">Shoot &amp; transfer: no live view. All supported new originals transfer automatically and appear full screen after verification.</string>
+    <string name="risk_release_stills">Auto-release verified captures this session (X-T5)</string>
+    <string name="risk_release_note">Auto-transfer all supported new shots. Delete each camera RAM copy only after saving and matching phone and camera rereads. Leave existing photos and SD cards alone. Without release, the buffer can fill and live view may stall.</string>
     <string name="risk_preview_cleanup">Live view: allow clearing this session\'s temporary preview</string>
-    <string name="risk_preview_cleanup_note">Clears only 0x80000001 in the X-T5 live area; originals are never deleted. Without this, some cameras return only a single frame.</string>
+    <string name="risk_preview_cleanup_note">This option clears only live preview frames. Without it, some cameras return a single frame.</string>
     <string name="risk_options_collapse">Hide X-T5 options</string>
     <string name="risk_options_expand">X-T5 live view and card options</string>
     <string name="risk_request_live">Request live view</string>

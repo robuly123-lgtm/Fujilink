@@ -41,7 +41,7 @@ import studio.fujilink.preview.PhotoDecoder
         TwoColumns({
             ConnectionPanel(vm, link, opts, guide, disconnect)
         }, {
-            TransferPanel(vm, p, today, paused, opts, tasks)
+            TransferPanel(vm, p, today, paused, opts, link.verifiedTransfer, tasks)
             if (latest != null) LatestPhoto(latest) { preview(latest.sha256) }
         })
     }
@@ -113,7 +113,7 @@ import studio.fujilink.preview.PhotoDecoder
 }
 
 @Composable private fun TransferPanel(
-    vm: MainViewModel, p: Progress?, today: Int, paused: Boolean, opts: Options, tasks: () -> Unit,
+    vm: MainViewModel, p: Progress?, today: Int, paused: Boolean, opts: Options, verified: Boolean, tasks: () -> Unit,
 ) {
     Column(Modifier.padding(bottom = 12.dp)) {
         PanelBox {
@@ -137,9 +137,10 @@ import studio.fujilink.preview.PhotoDecoder
             val instant = opts.mode == Mode.TETHER && !opts.useViewfinder
             SwitchRow(stringResource(R.string.transfer_auto), instant || (opts.auto && opts.rule != Selection.MANUAL), Icons.Outlined.Bolt,
                 if (paused) stringResource(R.string.transfer_paused_open_queue)
+                else if (verified) stringResource(R.string.verified_transfer_rules)
                 else if (instant) stringResource(R.string.instant_transfer_rules)
                 else stringResource(R.string.transfer_mode_summary, stringResource(opts.rule.titleRes), stringResource(opts.filter.titleRes)),
-                enabled = !instant) { enabled ->
+                enabled = !instant && !verified) { enabled ->
                 vm.edit {
                     if (enabled && it.rule == Selection.MANUAL) it.copy(auto = true)
                         .withRule(if (it.mode == Mode.TETHER) Selection.NEW else Selection.UNSEEN)

@@ -61,6 +61,8 @@ class StartupModeTest {
             hub.state.value = LinkState(Phase.CONFIRM)
             ui.onNodeWithText(label(R.string.risk_collect_only)).assertIsEnabled()
             ui.onNodeWithText(label(R.string.risk_preview_cleanup)).assertDoesNotExist()
+            ui.onNodeWithText(label(R.string.risk_release_stills)).performScrollTo().assertIsOff().performClick().assertIsOn()
+            ui.onNodeWithText(label(R.string.risk_release_note)).performScrollTo().assertIsDisplayed()
             val session = SessionQueue("usb", Mode.TETHER, false)
             hub.state.value = LinkState(Phase.READY, sessionMode = Mode.TETHER, monitorSession = session.monitorSession,
                 photosOnly = session.photosOnly)
@@ -313,6 +315,8 @@ class NavigationTest {
             compose.onNodeWithText(s(R.string.risk_title), substring = true).assertIsDisplayed()
             compose.onNodeWithText(s(R.string.risk_start_monitor)).assertIsEnabled()
             val cleanup = compose.onNodeWithText(s(R.string.risk_preview_cleanup))
+            val release = compose.onNodeWithText(s(R.string.risk_release_stills))
+            release.performScrollTo().assertIsOff().performClick().assertIsOn()
             cleanup.performScrollTo().assertIsOff().performClick().assertIsOn()
             compose.onNodeWithText(s(R.string.risk_options_expand)).performScrollTo().performClick()
             compose.onNodeWithText(s(R.string.risk_request_live)).performScrollTo().performClick()
@@ -328,6 +332,7 @@ class NavigationTest {
             compose.onNodeWithText(s(R.string.status_disconnected)).assertIsDisplayed()
             states.value = LinkState(Phase.CONFIRM)
             cleanup.performScrollTo().assertIsOff()
+            release.performScrollTo().assertIsOff()
         } finally { states.value = LinkState() }
     }
 
@@ -399,6 +404,7 @@ class NavigationTest {
             compose.onNodeWithText("400").assertIsDisplayed()
             compose.onNodeWithText("CLASSIC CHROME").assertIsDisplayed()
             compose.onNodeWithText(s(R.string.monitor_media_none)).assertIsDisplayed()
+            compose.onNodeWithText(s(R.string.still_inactive, 8)).assertIsDisplayed()
             compose.onNodeWithText(s(R.string.status_obtaining_live)).assertDoesNotExist()
             compose.onNodeWithText(s(R.string.live_view)).assertDoesNotExist()
             val shot = compose.onNodeWithContentDescription(s(R.string.live_review_description, "EXPOSURE.JPG"))

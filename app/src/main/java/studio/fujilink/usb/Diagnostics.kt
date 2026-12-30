@@ -28,7 +28,7 @@ internal class Diagnostics {
         }
         val time = displayDate(System.currentTimeMillis(), "HH:mm:ss")
         lines.addLast("$time  $event" + if (repeat > 1) " ×$repeat" else "")
-        if (lines.size > 160) lines.removeFirst()
+        if (lines.size > 480) lines.removeFirst()
         events.value = lines.reversed()
     }
 
@@ -73,6 +73,8 @@ internal class Diagnostics {
                 else -> s.name.ifBlank { tr(R.string.gallery_store, i + 1) }
             }
             appendLine("${s.id.hex(8)} $title")
+            if (s.id == FUJI_STILLS) appendLine(tr(if (s.confirmedStillRam)
+                R.string.diag_still_confirmed else R.string.diag_still_unknown))
             if (!export) appendLine(tr(R.string.diag_store_free, s.free?.toString() ?: "—", s.capacity?.toString() ?: "—"))
         }
         if (camera.isFuji) {
@@ -84,7 +86,11 @@ internal class Diagnostics {
     }.trim()
 
     fun export(state: LinkState): String = buildString {
-        appendLine("Fujilink · Android API ${Build.VERSION.SDK_INT}")
+        appendLine("Fujilink 1.4.0 · Android API ${Build.VERSION.SDK_INT}")
+        if (state.sessionMode == Mode.TETHER) {
+            appendLine(tr(if (state.photosOnly) R.string.mode_instant else R.string.mode_live))
+            appendLine(tr(if (state.camera?.releaseStills == true) R.string.trace_still_enabled else R.string.trace_still_disabled))
+        }
         appendLine(publicHardware)
         appendLine(tr(R.string.diag_state, state.phase.name))
         appendLine(capability(state.camera, true))

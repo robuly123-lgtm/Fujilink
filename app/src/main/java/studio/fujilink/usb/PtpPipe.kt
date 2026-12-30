@@ -30,8 +30,10 @@ internal class PtpPipe(
     }
     private val allowMonitor = consent?.monitor == true
     private var allowPreviewCleanup = grant?.previewCleanup == true && allowMonitor
+    private var allowStillRelease = grant?.releaseStills == true
     private var previewTransaction: Int? = null
     private var stopUnconfirmed = false
+    private var checkPreviewBeforeRelease = false
     // 16 KiB worked on the tested X-T5 / Android combination; larger reads failed there.
     private val buffer = ByteArray(BULK_BYTES)
     private var transaction = 1
@@ -115,6 +117,7 @@ internal class PtpPipe(
     fun close(): Boolean {
         writable.clear()
         allowPreviewCleanup = false
+        allowStillRelease = false
         if (!session) return !poisoned
         if (!poisoned) runCatching { stopPreview() }
         val closed = !poisoned && runCatching { response(Op.CLOSE, command(Op.CLOSE, intArrayOf())) }.isSuccess
@@ -142,6 +145,62 @@ internal class PtpPipe(
         receive(Op.OBJECT, intArrayOf(handle), expected, ahead, sink)
     }
 
+    /** No wildcard, card, Live or arbitrary object operation. Only DirectPort in tether mode binds this. */
+    fun xt5StillRelease(productId: Int, device: DeviceDataset, info: CameraInfo,
+                        current: () -> CameraInfo = { info }): StillRelease? {
+        fun eligible(camera: CameraInfo) = camera.identity == info.identity && camera.isFuji &&
+            camera.model.trim().equals("X-T5", true) && camera.usbMode == 5 &&
+            camera.readableStores().singleOrNull()?.let {
+                it.id == FUJI_STILLS && it.volatile && it.confirmedStillRam
+            } == true
+        if (!allowStillRelease || productId != XT5_TETHER_PID || !eligible(info) ||
+            !device.manufacturer.trim().equals("FUJIFILM", true) || !device.model.trim().equals("X-T5", true) ||
+            Fuji.MODE !in device.properties || !device.operations.containsAll(listOf(Op.PROP, Op.STORE_INFO,
+                Op.HANDLES, Op.INFO, Op.OBJECT, Op.DELETE))) return null
+        return StillRelease { photo, active ->
+            fun ready() = session && !poisoned && allowStillRelease && previewTransaction == null &&
+                !stopUnconfirmed && eligible(current()) && active()
+            if (!ready() || photo.camera != info.identity || photo.storage != FUJI_STILLS || photo.handle <= 0 ||
+                !photo.isReady() || !photo.knownStillFormat()) return@StillRelease false
+            if (checkPreviewBeforeRelease) {
+                if (!captureWithoutPreview(photo.handle)) return@StillRelease false
+                checkPreviewBeforeRelease = false
+            }
+
+            // Never rely on a cached mode, the relaxed import heuristics, or a global (-1) listing.
+            // A busy response to a read can be retried. Never repeat a DeleteObject command.
+            for (attempt in 0..2) {
+                try {
+                    if (!ready() || PtpData(data(Op.PROP, Fuji.MODE)).scalar() != 5 ||
+                        !PtpData(data(Op.STORE_INFO, FUJI_STILLS)).store(FUJI_STILLS, true).confirmedStillRam ||
+                        photo.handle !in PtpData(data(Op.HANDLES, FUJI_STILLS, 0, 0)).stillHandles())
+                        return@StillRelease false
+                    val exact = PtpData(data(Op.INFO, photo.handle)).photo(info.identity, photo.handle, true)
+                    if (photo != exact) return@StillRelease false
+                    break
+                } catch (e: PtpRefused) {
+                    if (attempt == 2 || e.response !in listOf(0x2019, 0xa001, 0xa002)) throw e
+                    pause(80L * (attempt + 1))
+                }
+            }
+            if (!ready()) return@StillRelease false
+            try {
+                response(Op.DELETE, command(Op.DELETE, intArrayOf(photo.handle, 0)))
+            } catch (e: Exception) {
+                allowStillRelease = false
+                throw e
+            }
+            true
+        }
+    }
+
+    private fun RemotePhoto.knownStillFormat() = when (kind()) {
+        MediaKind.JPEG -> format == 0x3801 || format == 0x3808
+        MediaKind.RAF -> format == 0xb103 || format == 0x3800
+        MediaKind.HEIF -> format == 0x3812 || format == 0xb110
+        else -> false
+    }
+
     // Fuji uses OpenCapture for USB live view. Never expose this as a generic PTP operation.
     // Continuous refresh needs the transient preview object removed after every frame
     // (as libgphoto2 does); that is allowed only when the user granted previewCleanup
@@ -167,6 +226,7 @@ internal class PtpPipe(
                     throw LinkError(tr(R.string.live_state_changed))
                 if (previewTransaction == null) {
                     previousReleased = false
+                    announcedFirstFrame = false
                     val id = command(START_PREVIEW, intArrayOf(0, 0))
                     // A refusal leaves no preview to stop. Let LiveMonitor retry A001/A002/2019
                     // briefly; the camera can be in image review or still writing a shot.
@@ -209,14 +269,22 @@ internal class PtpPipe(
                 }
             }
             override fun stop() = stopPreview()
+            override fun stopForCapture(photo: RemotePhoto) {
+                val camera = current()
+                val shutter = photo.camera == info.identity && camera.identity == info.identity &&
+                    camera.isFuji && camera.usbMode == 5 && photo.storage == FUJI_STILLS &&
+                    photo.handle > 0 && photo.isReady() && Op.HANDLES in data.operations &&
+                    camera.stores.any { it.live && it.id == FUJI_LIVE } &&
+                    camera.stores.any { it.volatile && it.id == FUJI_STILLS }
+                stopPreview(if (shutter) photo.handle else null)
+            }
         }
     }
 
     private fun cleanupPreview(): Boolean {
         // Authorized by the per-connection consent: remove only the transient live
         // preview object (0x80000001 in the Live store) right after its JPEG was
-        // validated. Photo objects, card contents and still-store RAM copies are never
-        // targeted; no other code path can issue DeleteObject.
+        // validated. This grant gives no access to the separate Still RAM operation.
         check(allowPreviewCleanup && previewTransaction != null && !stopUnconfirmed)
         val id = command(Op.DELETE, intArrayOf(FUJI_LIVE_HANDLE, 0))
         try {
@@ -229,12 +297,38 @@ internal class PtpPipe(
         }
     }
 
-    private fun stopPreview() {
+    // Read-only evidence of a shutter interrupt. Require the expected capture, a well-formed
+    // list and no Live/unknown high-bit handles. This list never authorizes a deletion.
+    private fun captureWithoutPreview(handle: Int): Boolean = try {
+        val list = data(Op.HANDLES, -1, 0, 0, limit = 16 * 1024)
+        handle in PtpData(list).stillHandles()
+    } catch (e: TransportLost) {
+        throw e
+    } catch (_: LinkError) {
+        false
+    }
+
+    private fun stopPreview(captureHandle: Int? = null) {
         val id = previewTransaction ?: return
         if (poisoned) return
-        // X-T5 USB records exist for both the OpenCapture transaction and 0. A
-        // physical shutter may also have ended OpenCapture already. Try both forms
-        // briefly; a refusal here is not allowed to lock preview for the session.
+        // A physical shutter can retire the Live object before TerminateOpenCapture.
+        // Only that path tries the X-T5 Live handle. Normal stops keep their proven order.
+        if (captureHandle != null) {
+            stopUnconfirmed = true
+            trace("X-T5 · 0x1018(0x80000001)")
+            try {
+                response(STOP_PREVIEW, command(STOP_PREVIEW, intArrayOf(FUJI_LIVE_HANDLE)))
+                finishPreview()
+                return
+            } catch (e: PtpRefused) {
+                if (e.response == 0xa002 && captureWithoutPreview(captureHandle)) {
+                    finishPreview(displaced = true)
+                    return
+                }
+                // An unsupported parameter can still be followed by the standard stop.
+                if (e.response !in listOf(0x201d, 0x2019, 0xa001, 0xa002)) throw e
+            }
+        }
         val parameters = listOf(id, 0).distinct()
         for (round in 0..1) {
             if (round > 0) pause(STOP_RETRY_DELAY_MS)
@@ -242,9 +336,7 @@ internal class PtpPipe(
                 stopUnconfirmed = true
                 try {
                     response(STOP_PREVIEW, command(STOP_PREVIEW, intArrayOf(parameter)))
-                    previewTransaction = null
-                    stopUnconfirmed = false
-                    trace(tr(R.string.ptp_trace_live_stopped))
+                    finishPreview()
                     return
                 } catch (e: PtpRefused) {
                     if (e.response != 0x2019 && e.response != 0xa001 && e.response != 0xa002) throw e
@@ -256,7 +348,15 @@ internal class PtpPipe(
         // OpenCapture can prove the camera state by accepting or refusing a new start.
         previewTransaction = null
         stopUnconfirmed = false
+        checkPreviewBeforeRelease = true
         trace(tr(R.string.ptp_trace_live_stop_unconfirmed))
+    }
+
+    private fun finishPreview(displaced: Boolean = false) {
+        previewTransaction = null
+        stopUnconfirmed = false
+        checkPreviewBeforeRelease = false
+        trace(tr(if (displaced) R.string.ptp_trace_live_displaced else R.string.ptp_trace_live_stopped))
     }
 
     private companion object {
